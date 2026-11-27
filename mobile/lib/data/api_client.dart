@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../core/app_config.dart';
+
 class ApiException implements Exception {
   ApiException(this.statusCode, this.message);
 
@@ -16,7 +18,7 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  ApiClient({String baseUrl = 'http://127.0.0.1:8000', http.Client? client})
+  ApiClient({String baseUrl = defaultApiBaseUrl, http.Client? client})
     : _baseUrl = normalizeBaseUrl(baseUrl),
       _client = client ?? http.Client();
 
@@ -33,7 +35,7 @@ class ApiClient {
 
   static String normalizeBaseUrl(String value) {
     var normalized = value.trim();
-    if (normalized.isEmpty) return 'http://127.0.0.1:8000';
+    if (normalized.isEmpty) return defaultApiBaseUrl;
     if (!normalized.startsWith('http://') &&
         !normalized.startsWith('https://')) {
       normalized = 'http://$normalized';

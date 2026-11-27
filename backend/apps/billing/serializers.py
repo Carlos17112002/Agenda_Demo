@@ -191,11 +191,15 @@ class InvoiceSerializer(serializers.ModelSerializer):
 
 class SaasCompanySerializer(serializers.ModelSerializer):
     subscription = serializers.SerializerMethodField()
+    billing_exempt = serializers.BooleanField(read_only=True)
+    billing_exempt_reason = serializers.CharField(read_only=True)
+    payment_method = serializers.SerializerMethodField()
 
     class Meta:
         model = Company
         fields = ["id", "name", "slug", "legal_name", "tax_identifier", "status",
-                  "created_at", "updated_at", "subscription"]
+                  "created_at", "updated_at", "subscription",
+                  "billing_exempt", "billing_exempt_reason", "payment_method"]
         read_only_fields = fields
 
     def get_subscription(self, company):
@@ -212,6 +216,33 @@ class SaasCompanySerializer(serializers.ModelSerializer):
             "current_period_end": subscription.current_period_end,
             "trial_ends_at": subscription.trial_ends_at,
         }
+
+    def get_payment_method(self, company):
+        method = (company.billing_payment_methods.filter(
+            status__in=["authorized", "paused", "pending"],
+        ).order_by("-created_at").first())
+        if method is None:
+            return None
+        return {
+            "status": method.status,
+            "card_brand": method.card_brand,
+            "card_last4": method.card_last4,
+            "next_payment_at": method.next_payment_at,
+        }
+
+
+class CompanyBillingSerializer(serializers.Serializer):
+    billing_exempt = serializers.BooleanField()
+    billing_exempt_reason = serializers.CharField(
+        required=False, allow_blank=True, max_length=240,
+    )
+
+    def validate(self, attrs):
+        if attrs["billing_exempt"] and not attrs.get("billing_exempt_reason", "").strip():
+            raise serializers.ValidationError({
+                "billing_exempt_reason": "Indica el motivo de la cortesía.",
+            })
+        return attrs
 
 
 class CompanyStatusSerializer(serializers.Serializer):

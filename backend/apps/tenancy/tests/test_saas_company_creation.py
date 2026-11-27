@@ -25,6 +25,7 @@ class SaasCompanyCreationTests(TestCase):
             "slug": "peluqueria-llamada",
             "email": "duena-llamada@example.com",
             "first_name": "María",
+            "consent": True,
         }
         data.update(overrides)
         return data

@@ -17,9 +17,9 @@ import { formatMoney, formatPercent } from '../../lib/format';
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-line bg-panel p-4">
-      <p className="text-xs uppercase tracking-wide text-muted">{label}</p>
-      <p className="mt-1 text-xl font-semibold text-ink">{value}</p>
+    <div className="rounded-card border border-line bg-panel p-5">
+      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">{label}</p>
+      <p className="mt-2 text-2xl font-extrabold tracking-tight text-ink">{value}</p>
     </div>
   );
 }
@@ -143,8 +143,10 @@ export function SummaryPage() {
         }
       />
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="text-sm text-muted">Accesos rápidos:</span>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+          Accesos rápidos
+        </span>
         <Button type="button" variant="secondary" onClick={() => applyPeriod('week')}>
           Esta semana
         </Button>
@@ -211,7 +213,11 @@ export function SummaryPage() {
       {exportError ? <ErrorBanner message={exportError} /> : null}
 
       <section aria-labelledby="summary-sales-heading" className="mb-8">
-        <h2 id="summary-sales-heading" className="mb-3 text-lg font-semibold text-ink">
+        <h2
+          id="summary-sales-heading"
+          className="mb-4 flex items-center gap-3 text-xl font-extrabold tracking-tight text-ink"
+        >
+          <span className="h-5 w-1 rounded-full bg-brand" aria-hidden="true" />
           Ventas
         </h2>
 
@@ -234,7 +240,9 @@ export function SummaryPage() {
               <Metric label="Reservas" value={String(sales.totals.sales)} />
             </div>
 
-            <h3 className="mb-3 mt-5 text-sm font-semibold text-ink">Citas</h3>
+            <h3 className="mb-3 mt-6 text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+              Citas
+            </h3>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Metric label="Citas agendadas" value={String(sales.totals.bookings.total)} />
               <Metric label="Citas completadas" value={String(sales.totals.bookings.completed)} />
@@ -244,7 +252,7 @@ export function SummaryPage() {
 
             <div className="mt-5 grid gap-5 lg:grid-cols-2">
               <div className="rounded-lg border border-line bg-panel">
-                <h3 className="border-b border-line px-4 py-3 text-sm font-semibold text-ink">
+                <h3 className="border-b border-line px-4 py-3 text-sm font-bold text-ink">
                   Ventas por día
                 </h3>
                 {sales.by_day.length === 0 ? (
@@ -286,7 +294,7 @@ export function SummaryPage() {
               </div>
 
               <div className="rounded-lg border border-line bg-panel">
-                <h3 className="border-b border-line px-4 py-3 text-sm font-semibold text-ink">
+                <h3 className="border-b border-line px-4 py-3 text-sm font-bold text-ink">
                   Por método de pago
                 </h3>
                 {sales.by_payment_method.length === 0 ? (
@@ -324,7 +332,7 @@ export function SummaryPage() {
 
             <div className="mt-5 grid gap-5 lg:grid-cols-2">
               <div className="rounded-lg border border-line bg-panel">
-                <h3 className="border-b border-line px-4 py-3 text-sm font-semibold text-ink">
+                <h3 className="border-b border-line px-4 py-3 text-sm font-bold text-ink">
                   Ventas por sucursal
                 </h3>
                 {sales.by_branch.length === 0 ? (
@@ -366,7 +374,7 @@ export function SummaryPage() {
               </div>
 
               <div className="rounded-lg border border-line bg-panel">
-                <h3 className="border-b border-line px-4 py-3 text-sm font-semibold text-ink">
+                <h3 className="border-b border-line px-4 py-3 text-sm font-bold text-ink">
                   Productos más vendidos
                 </h3>
                 {sales.top_products.length === 0 ? (
@@ -407,7 +415,7 @@ export function SummaryPage() {
             </div>
 
             <div className="mt-5 overflow-x-auto rounded-lg border border-line bg-panel">
-              <h3 className="border-b border-line px-4 py-3 text-sm font-semibold text-ink">
+              <h3 className="border-b border-line px-4 py-3 text-sm font-bold text-ink">
                 Por trabajador
               </h3>
               {sales.by_worker.length === 0 ? (
@@ -467,7 +475,7 @@ export function SummaryPage() {
             </div>
 
             <div className="mt-5 rounded-lg border border-line bg-panel">
-              <h3 className="border-b border-line px-4 py-3 text-sm font-semibold text-ink">
+              <h3 className="border-b border-line px-4 py-3 text-sm font-bold text-ink">
                 Servicios más vendidos
               </h3>
               {sales.top_services.length === 0 ? (
@@ -512,7 +520,11 @@ export function SummaryPage() {
       </section>
 
       <section aria-labelledby="summary-cash-heading">
-        <h2 id="summary-cash-heading" className="mb-3 text-lg font-semibold text-ink">
+        <h2
+          id="summary-cash-heading"
+          className="mb-4 flex items-center gap-3 text-xl font-extrabold tracking-tight text-ink"
+        >
+          <span className="h-5 w-1 rounded-full bg-brand" aria-hidden="true" />
           Caja
         </h2>
 
@@ -535,7 +547,7 @@ export function SummaryPage() {
             </div>
 
             <div className="mt-5 overflow-x-auto rounded-lg border border-line bg-panel">
-              <h3 className="border-b border-line px-4 py-3 text-sm font-semibold text-ink">
+              <h3 className="border-b border-line px-4 py-3 text-sm font-bold text-ink">
                 Sesiones de caja
               </h3>
               {cash.sessions.length === 0 ? (
@@ -597,7 +609,7 @@ export function SummaryPage() {
             </div>
 
             <div className="mt-5 rounded-lg border border-line bg-panel">
-              <h3 className="border-b border-line px-4 py-3 text-sm font-semibold text-ink">
+              <h3 className="border-b border-line px-4 py-3 text-sm font-bold text-ink">
                 Gastos por categoría
               </h3>
               {cash.expenses_by_category.length === 0 ? (
@@ -615,7 +627,7 @@ export function SummaryPage() {
             </div>
 
             <div className="mt-5 rounded-lg border border-line bg-panel">
-              <h3 className="border-b border-line px-4 py-3 text-sm font-semibold text-ink">
+              <h3 className="border-b border-line px-4 py-3 text-sm font-bold text-ink">
                 Gastos por método
               </h3>
               {cash.expenses_by_method.length === 0 ? (

@@ -4,9 +4,11 @@ import 'package:provider/provider.dart';
 
 import 'core/branding.dart';
 import 'core/theme.dart';
+import 'screens/billing_activation_screen.dart';
 import 'screens/change_password_screen.dart';
 import 'screens/company_screen.dart';
 import 'screens/home_shell.dart';
+import 'screens/legal_consent_screen.dart';
 import 'screens/login_screen.dart';
 import 'state/app_state.dart';
 import 'widgets/common.dart';
@@ -66,7 +68,11 @@ class _RootGate extends StatelessWidget {
       AppStatus.failure => _FailureScreen(message: app.errorMessage),
       AppStatus.ready => app.bootstrap?.mustChangePassword == true
           ? const ChangePasswordScreen()
-          : const HomeShell(),
+          : app.bootstrap?.requiresPaymentMethod == true
+              ? const BillingActivationScreen()
+              : app.bootstrap?.legalAccepted == false
+                  ? const LegalConsentScreen()
+                  : const HomeShell(),
     };
   }
 }

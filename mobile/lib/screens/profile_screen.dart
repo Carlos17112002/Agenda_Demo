@@ -8,9 +8,11 @@ import '../data/api_client.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/outbox_panel.dart';
+import 'billing_activation_screen.dart';
 import 'branding_screen.dart';
 import 'change_password_screen.dart';
 import 'create_company_screen.dart';
+import 'privacy_screen.dart';
 
 const _permissionLabels = {
   'bookings.read': 'Ver reservas',
@@ -168,6 +170,46 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     subtitle: Text(
                       'Actualiza tu clave de acceso.',
+                      style: TextStyle(
+                        color: context.palette.muted,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: context.palette.muted,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: SurfaceCard(
+                padding: EdgeInsets.zero,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ListTile(
+                    key: const Key('privacy-open'),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const PrivacyScreen(),
+                      ),
+                    ),
+                    leading: Icon(
+                      Icons.privacy_tip_outlined,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    title: const Text(
+                      'Privacidad',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Términos, cookies y consentimiento',
                       style: TextStyle(
                         color: context.palette.muted,
                         fontSize: 11.5,
@@ -348,6 +390,37 @@ class ProfileScreen extends StatelessWidget {
                               height: 1.35,
                             ),
                           ),
+                          if (bootstrap.cardLast4 != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'Tarjeta terminada en ${bootstrap.cardLast4}',
+                              style: TextStyle(
+                                color: context.palette.muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                          if (bootstrap.nextChargeAt != null) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              'Próximo cobro: ${_shortDate(bootstrap.nextChargeAt!)}',
+                              style: TextStyle(
+                                color: context.palette.muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                          if (bootstrap.requiresPaymentMethod) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton(
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const BillingActivationScreen(),
+                                ),
+                              ),
+                              child: const Text('Registrar método de pago'),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -549,6 +622,14 @@ class ProfileScreen extends StatelessWidget {
     final status = effectiveStatus ?? 'activa';
     if (days == null) return 'Estado: $status';
     return 'Estado: $status · $days días restantes';
+  }
+
+  static String _shortDate(DateTime value) {
+    const months = [
+      'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+      'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+    ];
+    return '${value.day} ${months[value.month - 1]} ${value.year}';
   }
 
   Future<void> _flush(BuildContext context) async {

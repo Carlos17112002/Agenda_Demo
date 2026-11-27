@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/app_config.dart';
 import '../core/theme.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
@@ -14,7 +15,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _baseUrl = TextEditingController(text: 'http://127.0.0.1:8000');
+  final _baseUrl = TextEditingController(text: defaultApiBaseUrl);
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _obscure = true;
@@ -94,7 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         keyboardType: TextInputType.url,
                         decoration: const InputDecoration(
                           labelText: 'Servidor',
-                          hintText: 'http://127.0.0.1:8000',
+                          hintText: defaultApiBaseUrl,
                           prefixIcon: Icon(Icons.dns_rounded, size: 20),
                         ),
                         validator: (value) =>

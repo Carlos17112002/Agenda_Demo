@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.http import Http404
 from django.shortcuts import render
 from django.urls import reverse
@@ -26,6 +27,7 @@ class PublicBookingPageView(View):
             "detail_base": reverse("public-booking-detail", args=[company.slug, "CODE"]),
             "cancel_base": reverse("public-booking-cancel", args=[company.slug, "CODE"]),
             "reschedule_base": reverse("public-booking-reschedule", args=[company.slug, "CODE"]),
+            "web_base_url": settings.AGENDA_WEB_BASE_URL,
         }
         response = render(request, self.template_name, context)
         response["Cache-Control"] = "no-store"

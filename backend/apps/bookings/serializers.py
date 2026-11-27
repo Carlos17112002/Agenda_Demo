@@ -138,6 +138,18 @@ class PublicBookingCreateSerializer(serializers.Serializer):
     email = serializers.EmailField()
     phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
     notes = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    consent = serializers.BooleanField(
+        error_messages={
+            "required": "Debes aceptar los términos y la política de privacidad."
+        },
+    )
+
+    def validate_consent(self, value):
+        if not value:
+            raise serializers.ValidationError(
+                "Debes aceptar los términos y la política de privacidad."
+            )
+        return value
 
     def validate(self, attrs):
         company = self.context["company"]

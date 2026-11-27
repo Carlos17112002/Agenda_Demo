@@ -33,6 +33,8 @@ class Company(models.Model):
     )
     legal_name = models.CharField(max_length=200, blank=True)
     tax_identifier = models.CharField(max_length=32, blank=True)
+    billing_exempt = models.BooleanField(default=False)
+    billing_exempt_reason = models.CharField(max_length=240, blank=True, default="")
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.TRIAL)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

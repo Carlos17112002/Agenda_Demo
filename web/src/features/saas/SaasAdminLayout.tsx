@@ -2,6 +2,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthProvider';
 import { Button } from '../../components/ui/Button';
+import { useConsent } from '../../consent/ConsentProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 
 const tabClass = ({ isActive }: { isActive: boolean }) =>
@@ -13,6 +14,7 @@ export function SaasAdminLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const { mode, toggleMode } = useTheme();
+  const { openPreferences } = useConsent();
 
   async function signOut() {
     await logout();
@@ -31,6 +33,13 @@ export function SaasAdminLayout() {
             <span className="truncate text-xs text-muted" title={user?.email}>
               {user?.email}
             </span>
+            <button
+              type="button"
+              onClick={openPreferences}
+              className="text-xs font-semibold text-brand hover:underline"
+            >
+              Preferencias de cookies
+            </button>
             <Button variant="ghost" onClick={toggleMode}>
               {mode === 'dark' ? 'Tema claro' : 'Tema oscuro'}
             </Button>
@@ -45,6 +54,9 @@ export function SaasAdminLayout() {
           </NavLink>
           <NavLink to="/saas/planes" className={tabClass}>
             Planes
+          </NavLink>
+          <NavLink to="/saas/legal" className={tabClass}>
+            Legal
           </NavLink>
         </nav>
       </header>

@@ -1,29 +1,37 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { ApiError } from '../../api/client';
 import { AuthContext } from '../../auth/AuthProvider';
+import { ConsentProvider } from '../../consent/ConsentProvider';
+import { writeConsent } from '../../consent/consentStore';
 import { makeAuthValue } from '../../test/factories';
 import { LoginPage } from './LoginPage';
 
 function renderLogin(auth = makeAuthValue({ status: 'anonymous' })) {
   render(
     <AuthContext.Provider value={auth}>
-      <MemoryRouter initialEntries={['/login']}>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/agenda" element={<p>Agenda cargada</p>} />
-          <Route path="/saas" element={<p>Panel SaaS cargado</p>} />
-        </Routes>
-      </MemoryRouter>
+      <ConsentProvider>
+        <MemoryRouter initialEntries={['/login']}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/agenda" element={<p>Agenda cargada</p>} />
+            <Route path="/saas" element={<p>Panel SaaS cargado</p>} />
+          </Routes>
+        </MemoryRouter>
+      </ConsentProvider>
     </AuthContext.Provider>,
   );
   return auth;
 }
 
 describe('LoginPage', () => {
+  beforeEach(() => {
+    writeConsent(true);
+  });
+
   test('valida correo y contraseña antes de enviar', async () => {
     const auth = renderLogin();
     await userEvent.click(screen.getByRole('button', { name: 'Entrar' }));

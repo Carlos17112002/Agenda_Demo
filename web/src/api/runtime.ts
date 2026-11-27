@@ -1,6 +1,7 @@
 import { localSessionStore } from '../auth/sessionStore';
 import { createAgendaApi } from './agenda';
 import { createAuthGateway } from './auth';
+import { createBillingApi } from './billing';
 import { createBranchesApi } from './branches';
 import { createBrandingApi } from './branding';
 import { ApiClient, ApiError } from './client';
@@ -43,6 +44,7 @@ apiClient.configureUnauthorized(() => {
 });
 
 export const agendaApi = createAgendaApi(apiClient);
+export const billingApi = createBillingApi(apiClient);
 export const customersApi = createCustomersApi(apiClient);
 export const servicesApi = createServicesApi(apiClient);
 export const teamApi = createTeamApi(apiClient);

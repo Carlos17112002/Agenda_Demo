@@ -21,6 +21,12 @@ class PlanLimitReached(APIException):
     default_code = "plan_limit_reached"
 
 
+class PaymentMethodRequired(APIException):
+    status_code = 402
+    default_detail = "Registra un método de pago para usar la empresa."
+    default_code = "payment_method_required"
+
+
 MODULE_FEATURES = {
     "bookings": PlanFeature.Code.BOOKINGS,
     "customers": PlanFeature.Code.CUSTOMERS,
@@ -46,8 +52,43 @@ def current_subscription(company):
             .select_related("plan").prefetch_related("plan__features").first())
 
 
+def current_payment_method(company):
+    from .models import BillingPaymentMethod
+
+    return (BillingPaymentMethod.objects.filter(
+        company=company,
+        status__in=[
+            BillingPaymentMethod.Status.AUTHORIZED,
+            BillingPaymentMethod.Status.PAUSED,
+        ],
+    ).order_by("-created_at").first())
+
+
+def latest_payment_method(company):
+    from .models import BillingPaymentMethod
+
+    return BillingPaymentMethod.objects.filter(company=company).order_by(
+        "-created_at",
+    ).first()
+
+
+def requires_payment_method(company, subscription=None):
+    if company.billing_exempt:
+        return False
+    subscription = subscription or current_subscription(company)
+    if subscription is None or subscription.plan.price <= 0:
+        return False
+    if subscription.cancel_at_period_end:
+        return False
+    return current_payment_method(company) is None
+
+
 def enforce_tenant_billing(company, permission):
-    """Subscription and plan-module gate; billing endpoints stay reachable when expired."""
+    """Subscription, plan-module and payment-method gate.
+
+    La cortesía exime solo del cobro: la suscripción vencida y los módulos
+    fuera del plan siguen aplicándose.
+    """
     subscription = current_subscription(company)
     if permission.startswith("subscription."):
         return subscription
@@ -57,6 +98,8 @@ def enforce_tenant_billing(company, permission):
         return None
     if not subscription.is_usable():
         raise SubscriptionInactive()
+    if requires_payment_method(company, subscription):
+        raise PaymentMethodRequired()
     module = permission.split(".", 1)[0]
     feature = MODULE_FEATURES.get(module)
     if feature and not subscription.has_feature(feature):

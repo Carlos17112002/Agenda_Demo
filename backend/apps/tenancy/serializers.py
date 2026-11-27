@@ -202,9 +202,17 @@ class CompanyRegistrationSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, min_length=12, max_length=128)
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     plan = serializers.CharField(required=False, allow_blank=True)
+    consent = serializers.BooleanField()
 
     def validate_email(self, email):
         return validate_new_company_email(email)
+
+    def validate_consent(self, value):
+        if not value:
+            raise serializers.ValidationError(
+                "Debes aceptar los términos y la política de privacidad."
+            )
+        return value
 
     def validate_slug(self, slug):
         return validate_new_company_slug(slug) if slug else ""
@@ -239,6 +247,15 @@ class CompanyRegistrationSerializer(serializers.Serializer):
             verified=False,
         )
         send_verification_email(user, plan=plan)
+
+        from apps.legal.models import LegalAcceptance
+        from apps.legal.services import record_acceptance
+
+        record_acceptance(
+            company=company, user=user,
+            kind=LegalAcceptance.Kind.SELF_SIGNUP,
+            request=self.context.get("request"),
+        )
         return company, user
 
 
@@ -252,9 +269,21 @@ class SaasCompanyCreateSerializer(serializers.Serializer):
     )
     plan = serializers.CharField(required=False)
     trial_days = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=365)
+    consent = serializers.BooleanField(
+        error_messages={
+            "required": "Debes declarar que cuentas con la autorización del cliente."
+        },
+    )
 
     def validate_email(self, email):
         return validate_new_company_email(email)
+
+    def validate_consent(self, value):
+        if not value:
+            raise serializers.ValidationError(
+                "Debes declarar que cuentas con la autorización del cliente."
+            )
+        return value
 
     def validate_slug(self, slug):
         return validate_new_company_slug(slug)
@@ -285,6 +314,14 @@ class SaasCompanyCreateSerializer(serializers.Serializer):
             actor=request.user,
             plan=validated_data.get("plan"),
             trial_days=validated_data.get("trial_days"),
+        )
+
+        from apps.legal.models import LegalAcceptance
+        from apps.legal.services import record_acceptance
+
+        record_acceptance(
+            company=company, user=request.user,
+            kind=LegalAcceptance.Kind.SAAS_PROVISIONING, request=request,
         )
         return {
             "company": company, "user": user, "password": password,

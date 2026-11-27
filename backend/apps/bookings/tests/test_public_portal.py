@@ -33,6 +33,7 @@ class PublicPortalTests(BookingScenarioMixin, TestCase):
             "start_at": start.isoformat() if hasattr(start, "isoformat") else start,
             "first_name": "María", "last_name": "López",
             "email": "maria@example.com", "phone": "+56911111111",
+            "consent": True,
         }
         payload.update(overrides)
         return payload

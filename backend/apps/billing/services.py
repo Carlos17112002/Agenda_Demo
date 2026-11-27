@@ -107,6 +107,9 @@ def change_plan(subscription, plan, *, actor=None):
     _audit("subscription.plan_changed", subscription, actor, {
         "previous_plan": previous.code, "new_plan": plan.code,
     })
+    from .payment_methods import sync_method_amount
+
+    sync_method_amount(subscription.company)
     return subscription
 
 

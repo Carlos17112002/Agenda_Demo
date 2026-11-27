@@ -48,8 +48,12 @@ def authenticated_client(user):
 
 class BillingScenarioMixin:
     def build_billing_scenario(self, slug="saas-a", features=None, trial_days=14,
-                               plan_price="19990"):
+                               plan_price="19990", billing_exempt=True):
         self.company = make_company(slug, f"Empresa {slug}")
+        if billing_exempt:
+            self.company.billing_exempt = True
+            self.company.billing_exempt_reason = "Escenario de prueba"
+            self.company.save(update_fields=["billing_exempt", "billing_exempt_reason"])
         self.owner = make_user(f"owner-{slug}@example.com")
         self.membership = make_membership(self.owner, self.company, Membership.Role.OWNER)
         self.context = make_context(self.owner, self.company)

@@ -15,6 +15,8 @@ class Bootstrap {
     required this.serverTime,
     this.companies = const [],
     this.worker,
+    this.billing = const {},
+    this.legal = const {},
   });
 
   final Map<String, dynamic> user;
@@ -30,6 +32,18 @@ class Bootstrap {
   final String serverTime;
   final List<Map<String, dynamic>> companies;
   final Map<String, dynamic>? worker;
+  final Map<String, dynamic> billing;
+  final Map<String, dynamic> legal;
+
+  bool get legalAccepted => legal['accepted'] == true;
+  String get legalTermsVersion => (legal['terms_version'] ?? '1.0').toString();
+  String get legalPrivacyVersion =>
+      (legal['privacy_version'] ?? '1.0').toString();
+  Map<String, String> get legalLinks {
+    final raw = legal['links'];
+    if (raw is! Map) return const {};
+    return raw.map((key, value) => MapEntry('$key', '$value'));
+  }
 
   String? get workerId => worker?['id']?.toString();
   String? get workerName => worker?['name']?.toString();
@@ -49,6 +63,29 @@ class Bootstrap {
   bool get hasSubscription => subscription != null;
   bool get isSaasAdmin => user['is_saas_admin'] == true;
   bool get mustChangePassword => user['must_change_password'] == true;
+  bool get requiresPaymentMethod => billing['requires_payment_method'] == true;
+  String? get cardLast4 {
+    final value = (billing['card_last4'] ?? '').toString();
+    return value.isEmpty ? null : value;
+  }
+  String? get billingPlanName {
+    final plan = billing['plan'];
+    return plan is Map ? plan['name']?.toString() : null;
+  }
+  String? get billingAmount {
+    final plan = billing['plan'];
+    return plan is Map ? plan['price']?.toString() : null;
+  }
+  String? get billingCurrency {
+    final plan = billing['plan'];
+    return plan is Map ? plan['currency']?.toString() : null;
+  }
+  DateTime? get nextChargeAt =>
+      DateTime.tryParse((billing['next_charge_at'] ?? '').toString());
+  String? get billingStatus =>
+      (billing['subscription_status'] ?? '').toString().isEmpty
+          ? null
+          : billing['subscription_status'].toString();
   Map<String, dynamic>? get defaultBranch =>
       membership['default_branch'] is Map
           ? _map(membership['default_branch'])
@@ -75,6 +112,8 @@ class Bootstrap {
       serverTime: (json['server_time'] ?? '').toString(),
       companies: _list(json['companies']).map(_map).toList(),
       worker: json['worker'] is Map ? _map(json['worker']) : null,
+      billing: json['billing'] is Map ? _map(json['billing']) : const {},
+      legal: json['legal'] is Map ? _map(json['legal']) : const {},
     );
   }
 
@@ -92,6 +131,8 @@ class Bootstrap {
     'server_time': serverTime,
     'companies': companies,
     'worker': worker,
+    'billing': billing,
+    'legal': legal,
   };
 }
 

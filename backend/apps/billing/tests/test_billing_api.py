@@ -279,6 +279,7 @@ class RegistrationAndLegacyTests(TestCase):
         response = APIClient().post("/api/v1/auth/register-company/", {
             "company_name": "Nueva SaaS", "email": "owner-nueva@example.com",
             "password": "Strong-Horse-Battery-483!", "first_name": "Dueña",
+            "consent": True,
         }, format="json")
         self.assertEqual(response.status_code, 201, response.data)
         company = Company.objects.get(slug="nueva-saas")

@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "apps.notifications", "apps.bookings", "apps.inventory", "apps.sales", "apps.reports",
     "apps.billing",
     "apps.mobile",
+    "apps.legal",
     "corsheaders",
 ]
 MIDDLEWARE = [
@@ -69,6 +70,18 @@ AUTH_PASSWORD_VALIDATORS = [
 PASSWORD_RESET_TIMEOUT = 60 * 60
 EMAIL_VERIFICATION_TIMEOUT = 60 * 60 * 48
 AGENDA_WEB_BASE_URL = os.getenv("AGENDA_WEB_BASE_URL", "http://127.0.0.1:5173").rstrip("/")
+BILLING_GATEWAY = os.getenv("BILLING_GATEWAY", "fake").strip().lower()
+MERCADOPAGO_ACCESS_TOKEN = os.getenv("MERCADOPAGO_ACCESS_TOKEN", "").strip()
+MERCADOPAGO_PUBLIC_KEY = os.getenv("MERCADOPAGO_PUBLIC_KEY", "").strip()
+MERCADOPAGO_WEBHOOK_SECRET = os.getenv("MERCADOPAGO_WEBHOOK_SECRET", "").strip()
+MERCADOPAGO_MODE = os.getenv("MERCADOPAGO_MODE", "sandbox").strip().lower()
+BILLING_RECONCILE_TOKEN = os.getenv("BILLING_RECONCILE_TOKEN", "").strip()
+BILLING_RECONCILE_INTERVAL_MINUTES = int(
+    os.getenv("BILLING_RECONCILE_INTERVAL_MINUTES", "15")
+)
+BILLING_FAKE_BASE_URL = os.getenv(
+    "BILLING_FAKE_BASE_URL", "http://127.0.0.1:8000"
+).strip().rstrip("/")
 EMAIL_BACKEND = os.getenv("DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "no-reply@agenda.local")
 MOBILE_PUSH_PROVIDER = os.getenv("AGENDA_PUSH_PROVIDER", "console")

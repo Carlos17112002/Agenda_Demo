@@ -9,6 +9,8 @@ const list = (name: string, companyId: UUID, params: object) => [name, companyId
 
 export const queryKeys = {
   publicPlans: () => ['public-plans'] as const,
+  publicLegal: () => ['public-legal'] as const,
+  saasLegal: () => ['saas-legal'] as const,
   bookings: (companyId: UUID, params: BookingListParams) => list('bookings', companyId, params),
   availability: (companyId: UUID, params: AvailabilityParams) =>
     list('availability', companyId, params),
@@ -39,4 +41,5 @@ export const queryKeys = {
   members: (companyId: UUID, params: object) => list('members', companyId, params),
   memberGrants: (companyId: UUID, membershipId: UUID) =>
     ['member-grants', companyId, membershipId] as const,
+  billing: (companyId: UUID) => ['billing', companyId] as const,
 };

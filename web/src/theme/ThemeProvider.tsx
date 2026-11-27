@@ -9,8 +9,8 @@ import {
 } from 'react';
 
 import type { ThemeMode } from '../api/types';
-
-const STORAGE_KEY = 'agenda.web.theme';
+import { useConsent } from '../consent/ConsentProvider';
+import { THEME_KEY } from '../consent/consentStore';
 
 type ThemeContextValue = {
   mode: ThemeMode;
@@ -22,7 +22,7 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 function readPreference(): ThemeMode | null {
-  const value = sessionStorage.getItem(STORAGE_KEY);
+  const value = sessionStorage.getItem(THEME_KEY);
   return value === 'light' || value === 'dark' ? value : null;
 }
 
@@ -33,7 +33,15 @@ export function ThemeProvider({
   children: ReactNode;
   companyMode?: ThemeMode;
 }) {
-  const [preference, setPreference] = useState<ThemeMode | null>(readPreference);
+  const { preferencesAllowed } = useConsent();
+  const [preference, setPreference] = useState<ThemeMode | null>(() =>
+    preferencesAllowed ? readPreference() : null,
+  );
+
+  useEffect(() => {
+    if (!preferencesAllowed) setPreference(null);
+  }, [preferencesAllowed]);
+
   const mode = preference ?? companyMode;
 
   useEffect(() => {
@@ -44,9 +52,9 @@ export function ThemeProvider({
   }, [mode]);
 
   const setMode = useCallback((next: ThemeMode) => {
-    sessionStorage.setItem(STORAGE_KEY, next);
+    if (preferencesAllowed) sessionStorage.setItem(THEME_KEY, next);
     setPreference(next);
-  }, []);
+  }, [preferencesAllowed]);
 
   const toggleMode = useCallback(() => {
     setMode(mode === 'dark' ? 'light' : 'dark');

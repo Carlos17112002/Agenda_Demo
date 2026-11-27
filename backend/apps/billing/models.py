@@ -253,3 +253,48 @@ class Invoice(models.Model):
 
     def __str__(self):
         return f"{self.number} ({self.company_id})"
+
+
+class BillingPaymentMethod(models.Model):
+    class Provider(models.TextChoices):
+        MERCADOPAGO = "mercadopago", "Mercado Pago"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendiente"
+        AUTHORIZED = "authorized", "Autorizado"
+        PAUSED = "paused", "Pausado"
+        CANCELLED = "cancelled", "Cancelado"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name="billing_payment_methods",
+    )
+    provider = models.CharField(
+        max_length=20, choices=Provider.choices, default=Provider.MERCADOPAGO,
+    )
+    provider_reference = models.CharField(max_length=80, unique=True)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.PENDING,
+    )
+    card_brand = models.CharField(max_length=32, blank=True, default="")
+    card_last4 = models.CharField(max_length=4, blank=True, default="")
+    payer_email = models.EmailField(blank=True, default="")
+    next_payment_at = models.DateTimeField(null=True, blank=True)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+    raw = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["company", "status"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company"],
+                condition=Q(status__in=["pending", "authorized", "paused"]),
+                name="unique_active_payment_method_per_company",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.company_id} {self.provider} {self.status}"

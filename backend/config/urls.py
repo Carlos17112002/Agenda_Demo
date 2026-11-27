@@ -18,6 +18,8 @@ from apps.bookings.public import (
 )
 from apps.bookings.public_page import PublicBookingPageView
 from apps.billing.views import (
+    BillingPaymentMethodViewSet, BillingReconcileView, BillingSnapshotView,
+    FakeCheckoutView, MercadoPagoWebhookView,
     PublicPlanViewSet, SaasCompanyViewSet, SaasInvoiceViewSet, SaasPaymentViewSet,
     SaasPlanViewSet, SaasSubscriptionViewSet, SaasSummaryView, SubscriptionInvoiceViewSet,
     SubscriptionPaymentViewSet, SubscriptionViewSet,
@@ -25,6 +27,7 @@ from apps.billing.views import (
 from apps.bookings.views import BookingViewSet
 from apps.catalog.views import ServiceViewSet
 from apps.customers.views import CustomerViewSet
+from apps.legal.views import LegalAcceptView, PublicLegalView, SaasLegalView
 from apps.inventory.views import (
     CategoryViewSet, DocumentViewSet, InventoryMovementViewSet, ProductViewSet,
     PurchaseOrderViewSet, StockBalanceViewSet, StocktakeViewSet, SupplierViewSet,
@@ -71,6 +74,8 @@ router.register("plans", PublicPlanViewSet, basename="public-plan")
 router.register("subscription", SubscriptionViewSet, basename="subscription")
 router.register("subscription/payments", SubscriptionPaymentViewSet, basename="subscription-payment")
 router.register("subscription/invoices", SubscriptionInvoiceViewSet, basename="subscription-invoice")
+router.register("billing/payment-method", BillingPaymentMethodViewSet,
+                basename="billing-payment-method")
 
 saas_router = DefaultRouter()
 saas_router.register("plans", SaasPlanViewSet, basename="saas-plan")
@@ -104,6 +109,8 @@ urlpatterns = [
     path("api/v1/auth/resend-verification/", ResendVerificationView.as_view(), name="resend-verification"),
     path("api/v1/company/branding/", CompanyBrandingView.as_view(), name="company-branding"),
     path("api/v1/company/branding/logo/", CompanyLogoView.as_view(), name="company-branding-logo"),
+    path("api/v1/public/legal/", PublicLegalView.as_view(), name="public-legal"),
+    path("api/v1/legal/accept/", LegalAcceptView.as_view(), name="legal-accept"),
     path("api/v1/public/<slug:slug>/", PublicCompanyView.as_view(), name="public-company"),
     path("api/v1/public/<slug:slug>/availability/", PublicAvailabilityView.as_view(), name="public-availability"),
     path("api/v1/public/<slug:slug>/bookings/", PublicBookingCreateView.as_view(), name="public-booking-create"),
@@ -123,6 +130,7 @@ urlpatterns = [
     path("api/v1/reports/cash-summary/", CashSummaryView.as_view(), name="cash-summary"),
     path("api/v1/reports/export/", ReportExportView.as_view(), name="reports-export"),
     path("api/v1/saas/summary/", SaasSummaryView.as_view(), name="saas-summary"),
+    path("api/v1/saas/legal/", SaasLegalView.as_view(), name="saas-legal"),
     path("api/v1/saas/", include(saas_router.urls)),
     path("api/v1/mobile/bootstrap/", MobileBootstrapView.as_view(), name="mobile-bootstrap"),
     path("api/v1/mobile/sync/<str:resource>/", MobileSyncView.as_view(), name="mobile-sync"),
@@ -144,6 +152,14 @@ urlpatterns = [
         "api/v1/mobile/notifications/<uuid:pk>/read/",
         MobileNotificationReadView.as_view(), name="mobile-notification-read",
     ),
+    path("api/v1/billing/payment-method/", BillingSnapshotView.as_view(),
+         name="billing-payment-method-snapshot"),
+    path("api/v1/billing/fake/checkout/<str:reference>/",
+         FakeCheckoutView.as_view(), name="billing-fake-checkout"),
+    path("api/v1/billing/mercadopago/webhook/", MercadoPagoWebhookView.as_view(),
+         name="mercadopago-webhook"),
+    path("api/v1/billing/reconcile/", BillingReconcileView.as_view(),
+         name="billing-reconcile"),
     path("api/v1/", include(router.urls)),
 ]
 

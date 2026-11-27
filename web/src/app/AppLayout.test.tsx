@@ -5,24 +5,29 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
 
 import { AuthContext } from '../auth/AuthProvider';
+import { ConsentProvider } from '../consent/ConsentProvider';
+import { writeConsent } from '../consent/consentStore';
 import { ThemeProvider } from '../theme/ThemeProvider';
-import { makeAuthValue, makeCompany } from '../test/factories';
+import { makeAuthValue, makeBootstrap, makeCompany } from '../test/factories';
 import { AppLayout } from './AppLayout';
 
 function renderLayout(auth = makeAuthValue()) {
+  writeConsent(true);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <AuthContext.Provider value={auth}>
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider companyMode="light">
-          <MemoryRouter initialEntries={['/agenda']}>
-            <Routes>
-              <Route element={<AppLayout />}>
-                <Route path="/agenda" element={<p>Contenido de agenda</p>} />
-              </Route>
-            </Routes>
-          </MemoryRouter>
-        </ThemeProvider>
+        <ConsentProvider>
+          <ThemeProvider companyMode="light">
+            <MemoryRouter initialEntries={['/agenda']}>
+              <Routes>
+                <Route element={<AppLayout />}>
+                  <Route path="/agenda" element={<p>Contenido de agenda</p>} />
+                </Route>
+              </Routes>
+            </MemoryRouter>
+          </ThemeProvider>
+        </ConsentProvider>
       </QueryClientProvider>
     </AuthContext.Provider>,
   );
@@ -40,6 +45,27 @@ describe('AppLayout', () => {
       'href',
       '/cambiar-clave',
     );
+    expect(screen.getByRole('link', { name: 'Descargar app Android' })).toHaveAttribute(
+      'href',
+      'https://github.com/Carlos17112002/Agenda_Demo/releases/latest/download/agenda-1.0.0.apk',
+    );
+    expect(screen.getByRole('link', { name: 'Facturación' })).toHaveAttribute(
+      'href',
+      '/facturacion',
+    );
+  });
+
+  test('muestra aviso de pago pendiente', () => {
+    const bootstrap = makeBootstrap({
+      billing: {
+        ...makeBootstrap().billing,
+        requires_payment_method: false,
+        subscription_status: 'past_due',
+        card_last4: '4242',
+      },
+    });
+    renderLayout(makeAuthValue({ bootstrap }));
+    expect(screen.getByText(/pago pendiente/i)).toBeInTheDocument();
   });
 
   test('permite cambiar de empresa', async () => {

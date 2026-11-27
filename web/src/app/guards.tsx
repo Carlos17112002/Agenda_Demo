@@ -47,6 +47,15 @@ export function ForcePasswordChange({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+export function RequirePaymentMethod({ children }: { children: ReactNode }) {
+  const { status, bootstrap } = useAuth();
+  if (status === 'loading') return <FullPageLoading />;
+  if (bootstrap?.billing?.requires_payment_method) {
+    return <Navigate to="/facturacion" replace />;
+  }
+  return <>{children}</>;
+}
+
 export function RequirePermission({
   permission,
   children,

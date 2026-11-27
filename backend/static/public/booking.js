@@ -26,6 +26,8 @@
   const form = $('booking-form');
   const submitButton = $('submit-booking');
   const formError = $('form-error');
+  const consentBox = $('booking-consent');
+  const webBaseUrl = root.dataset.webBaseUrl || '';
   const loadError = $('load-error');
   const confirmationStatus = $('confirmation-status');
   const confirmationHeading = $('confirmation-heading');
@@ -487,9 +489,15 @@
       email: String(data.get('email') || '').trim(),
       phone: String(data.get('phone') || '').trim(),
       notes: String(data.get('notes') || '').trim(),
+      consent: Boolean(consentBox?.checked),
     };
     if (!payload.first_name || !payload.email) {
       showError(formError, 'Completa tu nombre y correo para confirmar.');
+      return;
+    }
+    if (consentBox && !consentBox.checked) {
+      showError(formError, 'Debes aceptar los términos y la política de privacidad.');
+      consentBox.focus();
       return;
     }
     submitButton.disabled = true;
@@ -595,6 +603,18 @@
     updateSummary();
     loadAvailability();
   }
+
+  const notice = $('cookie-notice');
+  if (notice && localStorage.getItem('agenda.booking.notice.v1') !== '1') {
+    notice.hidden = false;
+  }
+  $('cookie-notice-accept')?.addEventListener('click', () => {
+    localStorage.setItem('agenda.booking.notice.v1', '1');
+    if (notice) notice.hidden = true;
+  });
+  $('booking-cookie-preferences')?.addEventListener('click', () => {
+    if (webBaseUrl) window.open(`${webBaseUrl}/legal/cookies`, '_blank', 'noopener');
+  });
 
   const initialCode = String(root.dataset.initialCode || '').trim();
   if (initialCode) {

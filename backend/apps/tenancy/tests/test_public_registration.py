@@ -23,6 +23,7 @@ class PublicRegistrationTests(TestCase):
         payload = {
             "company_name": "Barbería Central", "email": "dueno@example.com",
             "password": "Strong-Horse-Battery-483!", "first_name": "Dueña",
+            "consent": True,
         }
         payload.update(overrides)
         return self.client.post("/api/v1/auth/register-company/", payload, format="json")

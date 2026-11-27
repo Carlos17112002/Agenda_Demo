@@ -171,3 +171,37 @@ Cuando ambos servicios estén vivos:
 - Admin Django: `https://agenda-demo-api.onrender.com/admin/`
 
 El plan gratuito duerme la API tras 15 minutos sin tráfico (el primer acceso tarda ~1 minuto) y la base PostgreSQL gratuita expira; los archivos subidos a `MEDIA_ROOT` se pierden en cada redeploy. El arranque ejecuta `bootstrap_superadmin`: crea el superadmin desde las variables solo si no existe.
+
+### Cobro con Mercado Pago
+
+Las empresas pagan su plan mensual con una suscripción (preapproval) de Mercado Pago. Al primer ingreso, el panel web y la app quedan bloqueados hasta registrar una tarjeta; la página pública de reservas sigue funcionando. El primer cobro ocurre al terminar el período de prueba y, si falla, la empresa entra en mora con 7 días de gracia.
+
+Variables en el servicio Django:
+
+- `BILLING_GATEWAY=mercadopago` (en local, `fake`).
+- `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_PUBLIC_KEY`, `MERCADOPAGO_MODE` (`sandbox` o `production`).
+- `MERCADOPAGO_WEBHOOK_SECRET`: obligatorio; el webhook responde 401 si la firma no es válida.
+- `BILLING_RECONCILE_TOKEN`: autoriza `POST /api/v1/billing/reconcile/`.
+- `BILLING_RECONCILE_INTERVAL_MINUTES` (por defecto 15): frecuencia mínima con que la app móvil puede disparar una conciliación al arrancar.
+
+En el panel de Mercado Pago, registra la URL del webhook `https://<api>/api/v1/billing/webhook/` para los temas `subscription_preapproval` y `subscription_authorized_payment`. Los tokens nunca se envían al panel web ni a la app: solo el backend habla con Mercado Pago y guarda marca, últimos 4 dígitos y correo del pagador.
+
+La conciliación también corre cada 30 minutos desde GitHub Actions (`.github/workflows/billing-reconcile.yml`). Agrega los secretos `AGENDA_API_URL` (sin barra final) y `BILLING_RECONCILE_TOKEN` en el repositorio; sin ellos el job falla avisando que faltan.
+
+Las empresas creadas antes de activar el cobro quedan marcadas como cortesía (no pagan) con el motivo «Cobro activado posteriormente». El superadmin puede activar o quitar la cortesía desde la consola SaaS; también puede suspender una empresa sin tocar sus datos.
+
+Con `BILLING_GATEWAY=fake` el checkout simulado (`/api/v1/billing/fake/checkout/<reference>/`) guarda su estado en la memoria del proceso: para probar el flujo completo, abre ese enlace en el mismo servidor que atendió la solicitud y no reinicies la API entre pasos.
+
+## Variables públicas y secretos
+
+Variables seguras para el frontend: `VITE_API_BASE_URL` y `VITE_MOBILE_APK_URL`.
+Nunca uses `VITE_` para `SECRET_KEY`, `DATABASE_URL`, tokens de Mercado Pago,
+`BILLING_RECONCILE_TOKEN` ni credenciales SMTP: el bundle web es público.
+Esas variables viven solo en el entorno del backend/Render.
+
+## Datos legales del responsable
+
+Completa razón social, RUT, domicilio, correo y teléfono desde `/saas/legal`
+(usuario superadmin) o en el admin de Django (`LegalProfile`). Mientras falten
+RUT o correo, los documentos muestran "Información de contacto pendiente".
+Las versiones vigentes se controlan en `backend/apps/legal/versions.py`.

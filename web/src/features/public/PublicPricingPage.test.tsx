@@ -5,6 +5,8 @@ import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, test } from 'vitest';
 
+import { ConsentProvider } from '../../consent/ConsentProvider';
+import { writeConsent } from '../../consent/consentStore';
 import { server } from '../../test/server';
 import { PublicPricingPage } from './PublicPricingPage';
 
@@ -16,12 +18,15 @@ const planFixture = {
 };
 
 function renderPage() {
+  writeConsent(true);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <PublicPricingPage />
-      </MemoryRouter>
+      <ConsentProvider>
+        <MemoryRouter>
+          <PublicPricingPage />
+        </MemoryRouter>
+      </ConsentProvider>
     </QueryClientProvider>,
   );
 }
@@ -62,6 +67,7 @@ describe('PublicPricingPage', () => {
     await userEvent.type(screen.getByLabelText('Nombre de la empresa'), 'Barbería');
     await userEvent.type(screen.getByLabelText('Correo'), 'dueno@example.com');
     await userEvent.type(screen.getByLabelText('Contraseña'), 'Clave-Segura-2026!');
+    await userEvent.click(screen.getByRole('checkbox'));
     await userEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
 
     expect(await screen.findByText(/Revisa tu correo/i)).toBeInTheDocument();

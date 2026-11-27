@@ -81,6 +81,8 @@ export function SaasCompaniesPage() {
                 <th className="px-4 py-3">Plan</th>
                 <th className="px-4 py-3">Estado</th>
                 <th className="px-4 py-3">Fin del período</th>
+                <th className="px-4 py-3">Cobro</th>
+                <th className="px-4 py-3">Próximo cobro</th>
                 <th className="px-4 py-3">Acciones</th>
               </tr>
             </thead>
@@ -101,6 +103,26 @@ export function SaasCompaniesPage() {
                   </td>
                   <td className="px-4 py-3">
                     {company.subscription?.current_period_end?.slice(0, 10) ?? '—'}
+                  </td>
+                  <td className="px-4 py-3">
+                    {company.billing_exempt ? (
+                      <Badge tone="scheduled">Cortesía</Badge>
+                    ) : company.payment_method ? (
+                      <Badge
+                        tone={
+                          company.payment_method.status === 'authorized' ? 'active' : 'scheduled'
+                        }
+                      >
+                        •••• {company.payment_method.card_last4}
+                      </Badge>
+                    ) : (
+                      <Badge tone="inactive">Sin tarjeta</Badge>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    {company.billing_exempt
+                      ? '—'
+                      : (company.payment_method?.next_payment_at?.slice(0, 10) ?? '—')}
                   </td>
                   <td className="px-4 py-3">
                     <Button variant="secondary" onClick={() => setEditing(company)}>

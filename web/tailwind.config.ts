@@ -29,6 +29,16 @@ export default {
         'status-noshow-bg': 'var(--status-noshow-bg)',
         'status-noshow-fg': 'var(--status-noshow-fg)',
       },
+      boxShadow: {
+        card: 'var(--shadow-card)',
+        raised: 'var(--shadow-raised)',
+      },
+      borderRadius: {
+        control: '12px',
+        card: '20px',
+        lg: '1rem',
+        xl: '1.5rem',
+      },
     },
   },
   plugins: [],

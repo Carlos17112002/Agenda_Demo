@@ -75,6 +75,23 @@ export function makeBootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
     },
     modules: { agenda: true, customers: true, inventory: false, subscription: false },
     billing_state: 'usable',
+    billing: {
+      requires_payment_method: false,
+      exempt: true,
+      plan: {
+        code: 'pro',
+        name: 'Pro',
+        price: '19990.00',
+        currency: 'CLP',
+        billing_period: 'monthly',
+      },
+      subscription_status: 'trialing',
+      trial_ends_at: '2026-12-11T12:00:00Z',
+      next_charge_at: '2026-12-11T12:00:00Z',
+      card_last4: null,
+      payment_method_status: null,
+      days_remaining: 14,
+    },
     permission_catalog: [
       'bookings.read',
       'bookings.write',

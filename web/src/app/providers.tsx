@@ -9,6 +9,7 @@ import {
   type AuthGateway,
 } from '../auth/AuthProvider';
 import { localSessionStore, type SessionStore } from '../auth/sessionStore';
+import { ConsentProvider } from '../consent/ConsentProvider';
 import { applyBrandTheme } from '../lib/colors';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { createQueryClient } from './queryClient';
@@ -49,12 +50,14 @@ export function AppProviders({
 
   return (
     <QueryClientProvider client={client}>
-      <AuthProvider gateway={gateway} store={store} runtime={runtime}>
-        <ThemeHost>
-          <BrandThemeSync />
-          {children ?? <RouterProvider router={router} />}
-        </ThemeHost>
-      </AuthProvider>
+      <ConsentProvider>
+        <AuthProvider gateway={gateway} store={store} runtime={runtime}>
+          <ThemeHost>
+            <BrandThemeSync />
+            {children ?? <RouterProvider router={router} />}
+          </ThemeHost>
+        </AuthProvider>
+      </ConsentProvider>
     </QueryClientProvider>
   );
 }

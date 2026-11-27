@@ -138,6 +138,13 @@ class PublicBookingCreateView(PublicBaseView):
                 worker=data["worker"], customer=customer, start_at=data["start_at"],
                 source=Booking.Source.PUBLIC, actor=None, notes=data.get("notes", ""),
             )
+            from apps.legal.models import LegalAcceptance
+            from apps.legal.services import record_acceptance
+
+            record_acceptance(
+                company=company, kind=LegalAcceptance.Kind.PUBLIC_BOOKING,
+                booking=booking, request=request,
+            )
         return Response(PublicBookingSerializer(booking).data, status=status.HTTP_201_CREATED)
 
 

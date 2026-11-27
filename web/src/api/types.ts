@@ -50,6 +50,24 @@ export type BootstrapCompany = CompanySummary & {
   tax_identifier?: string;
 };
 
+export type BillingSnapshot = {
+  requires_payment_method: boolean;
+  exempt: boolean;
+  plan: {
+    code: string;
+    name: string;
+    price: string;
+    currency: string;
+    billing_period: string;
+  } | null;
+  subscription_status: string | null;
+  trial_ends_at: ISODateTime | null;
+  next_charge_at: ISODateTime | null;
+  card_last4: string | null;
+  payment_method_status: string | null;
+  days_remaining: number | null;
+};
+
 export type Bootstrap = {
   api_version: string;
   server_time: string;
@@ -62,6 +80,7 @@ export type Bootstrap = {
   features: Record<string, boolean>;
   modules: Record<string, boolean>;
   billing_state: string;
+  billing: BillingSnapshot;
   branches: Branch[];
   permission_catalog: string[];
   role_defaults: Record<string, string[]>;
@@ -105,6 +124,14 @@ export type SaasCompany = {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   subscription: SaasSubscription | null;
+  billing_exempt: boolean;
+  billing_exempt_reason: string;
+  payment_method: {
+    status: string;
+    card_brand: string;
+    card_last4: string;
+    next_payment_at: ISODateTime | null;
+  } | null;
 };
 
 export type SaasPlanFeature = {
@@ -155,6 +182,7 @@ export type SaasCompanyCreateInput = {
   password?: string;
   plan?: string;
   trial_days?: number;
+  consent?: boolean;
 };
 
 export type SaasCompanyCreateResult = {
@@ -208,6 +236,38 @@ export type RegisterCompanyInput = {
   password: string;
   first_name?: string;
   plan?: string;
+  consent?: boolean;
+};
+
+export type PublicLegal = {
+  legal_name: string;
+  tax_id: string;
+  address: string;
+  contact_email: string;
+  phone: string;
+  terms_version: string;
+  privacy_version: string;
+  cookie_version: string;
+  effective_date: string;
+  updated_at: string | null;
+  complete: boolean;
+};
+
+export type SaasLegalProfile = {
+  legal_name: string;
+  tax_id: string;
+  address: string;
+  contact_email: string;
+  phone: string;
+  updated_at: string | null;
+};
+
+export type LegalAcceptanceStatus = {
+  accepted: boolean;
+  terms_version: string;
+  privacy_version: string;
+  accepted_at: string | null;
+  links: { terms: string; privacy: string; cookies: string; refunds: string };
 };
 
 export type RegisterCompanyResponse = {

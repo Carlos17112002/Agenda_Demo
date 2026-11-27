@@ -3,9 +3,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, test } from 'vitest';
 
 import { AuthContext } from '../auth/AuthProvider';
-import { makeAuthValue } from '../test/factories';
+import { makeAuthValue, makeBootstrap } from '../test/factories';
 import {
   RequireAuthenticated,
+  RequirePaymentMethod,
   RequirePermission,
   RequireReady,
   RequireSaasAdmin,
@@ -82,5 +83,46 @@ describe('guards', () => {
   test('un superadmin puede abrir las rutas SaaS', () => {
     renderGuarded(makeAuthValue({ status: 'saasAdmin', isSaasAdmin: true }), '/saas-protegido');
     expect(screen.getByText('Empresas SaaS')).toBeInTheDocument();
+  });
+});
+
+function renderBillingGuard(bootstrap: ReturnType<typeof makeBootstrap>) {
+  render(
+    <AuthContext.Provider value={makeAuthValue({ bootstrap })}>
+      <MemoryRouter initialEntries={['/agenda']}>
+        <Routes>
+          <Route
+            path="/agenda"
+            element={
+              <RequirePaymentMethod>
+                <p>Contenido privado</p>
+              </RequirePaymentMethod>
+            }
+          />
+          <Route path="/facturacion" element={<p>Registro de pago</p>} />
+        </Routes>
+      </MemoryRouter>
+    </AuthContext.Provider>,
+  );
+}
+
+describe('RequirePaymentMethod', () => {
+  test('sin método de pago redirige a facturación', () => {
+    const base = makeBootstrap();
+    renderBillingGuard({
+      ...base,
+      billing: { ...base.billing, requires_payment_method: true },
+    });
+    expect(screen.getByText('Registro de pago')).toBeInTheDocument();
+    expect(screen.queryByText('Contenido privado')).not.toBeInTheDocument();
+  });
+
+  test('con método de pago o cortesía deja pasar', () => {
+    const base = makeBootstrap();
+    renderBillingGuard({
+      ...base,
+      billing: { ...base.billing, requires_payment_method: false, exempt: true },
+    });
+    expect(screen.getByText('Contenido privado')).toBeInTheDocument();
   });
 });

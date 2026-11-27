@@ -10,10 +10,20 @@ type DialogProps = {
   description?: string;
   footer?: ReactNode;
   wide?: boolean;
+  widthClass?: string;
   children: ReactNode;
 };
 
-export function Dialog({ open, onOpenChange, title, description, footer, wide, children }: DialogProps) {
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  footer,
+  wide,
+  widthClass,
+  children,
+}: DialogProps) {
   const restoreFocus = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(open);
@@ -38,14 +48,14 @@ export function Dialog({ open, onOpenChange, title, description, footer, wide, c
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
+        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm" />
         <RadixDialog.Content
           ref={contentRef}
-          className={`fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[92vw] ${wide ? 'max-w-4xl' : 'max-w-lg'} -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-panel p-6 shadow-xl focus:outline-none`}
+          className={`fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[92vw] ${widthClass ?? (wide ? 'max-w-4xl' : 'max-w-lg')} -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card border border-line bg-panel p-6 shadow-2xl focus:outline-none`}
         >
           <div className="flex items-start justify-between gap-4">
             <div>
-              <RadixDialog.Title className="text-lg font-semibold text-ink">{title}</RadixDialog.Title>
+              <RadixDialog.Title className="text-xl font-bold tracking-tight text-ink">{title}</RadixDialog.Title>
               {description ? (
                 <RadixDialog.Description className="mt-1 text-sm text-muted">
                   {description}

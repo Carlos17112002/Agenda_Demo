@@ -1,0 +1,29 @@
+name: Conciliar cobros
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar secretos
+        env:
+          API_URL: ${{ secrets.AGENDA_API_URL }}
+          RECONCILE_TOKEN: ${{ secrets.BILLING_RECONCILE_TOKEN }}
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$RECONCILE_TOKEN" ]; then
+            echo "Faltan los secretos AGENDA_API_URL o BILLING_RECONCILE_TOKEN."
+            exit 1
+          fi
+
+      - name: Conciliar suscripciones
+        env:
+          API_URL: ${{ secrets.AGENDA_API_URL }}
+          RECONCILE_TOKEN: ${{ secrets.BILLING_RECONCILE_TOKEN }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            -X POST "$API_URL/api/v1/billing/reconcile/" \
+            -H "X-Billing-Token: $RECONCILE_TOKEN"

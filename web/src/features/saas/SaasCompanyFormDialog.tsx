@@ -31,6 +31,9 @@ const schema = z.object({
       (value) => !value || (/^\d+$/.test(value) && Number(value) >= 0 && Number(value) <= 365),
       'Usa un número entre 0 y 365.',
     ),
+  consent: z.boolean().refine((value) => value, {
+    message: 'Debes declarar que cuentas con la autorización del cliente.',
+  }),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -64,6 +67,7 @@ export function SaasCompanyFormDialog({
       password: '',
       plan: '',
       trial_days: '',
+      consent: false,
     },
   });
 
@@ -77,6 +81,7 @@ export function SaasCompanyFormDialog({
         password: values.password || undefined,
         plan: values.plan || undefined,
         trial_days: values.trial_days ? Number(values.trial_days) : undefined,
+        consent: true,
       }),
     onSuccess: (result) => {
       reset();
@@ -207,6 +212,28 @@ export function SaasCompanyFormDialog({
             />
           </Field>
         </FormRow>
+        <div>
+          <label
+            htmlFor="saas-consent"
+            className="flex items-start gap-3 rounded-control border border-line p-4 text-sm"
+          >
+            <input
+              id="saas-consent"
+              type="checkbox"
+              className="mt-1 h-4 w-4 accent-[var(--brand-primary)]"
+              {...register('consent')}
+            />
+            <span className="text-muted">
+              Declaro contar con la autorización del cliente para crear su empresa y tratar los
+              datos de su cuenta.
+            </span>
+          </label>
+          {errors.consent?.message ? (
+            <p role="alert" className="mt-2 text-sm text-danger">
+              {errors.consent.message}
+            </p>
+          ) : null}
+        </div>
       </form>
     </Dialog>
   );

@@ -148,7 +148,8 @@ class TenantIsolationTests(TestCase):
     def test_company_registration_atomically_creates_owner_and_membership(self):
         response = APIClient().post("/api/v1/auth/register-company/", {
             "company_name": "Nuevo negocio", "slug": "nuevo-negocio", "email": "owner@example.com",
-            "password": "Strong-Horse-Battery-483!", "first_name": "Dueña"
+            "password": "Strong-Horse-Battery-483!", "first_name": "Dueña",
+            "consent": True,
         }, format="json")
         self.assertEqual(response.status_code, 201, response.data)
         company = Company.objects.get(pk=response.data["company_id"])

@@ -1,12 +1,13 @@
 import type { ApiClient } from './client';
 import type {
-  Paginated, PublicPlan, RegisterCompanyInput, RegisterCompanyResponse,
+  Paginated, PublicLegal, PublicPlan, RegisterCompanyInput, RegisterCompanyResponse,
   VerifyEmailResponse,
 } from './types';
 
 export function createPublicAccountsApi(client: ApiClient) {
   return {
     plans: () => client.request<Paginated<PublicPlan>>('/api/v1/plans/', { auth: false }),
+    legal: () => client.request<PublicLegal>('/api/v1/public/legal/', { auth: false }),
     registerCompany: (input: RegisterCompanyInput) =>
       client.request<RegisterCompanyResponse>('/api/v1/auth/register-company/', {
         method: 'POST', body: input, auth: false,

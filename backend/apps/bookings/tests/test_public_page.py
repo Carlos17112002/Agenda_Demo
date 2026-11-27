@@ -52,6 +52,7 @@ class PublicBookingPageTests(BookingScenarioMixin, TestCase):
                 "start_at": local_dt(self.day, 10).isoformat(),
                 "first_name": "María", "last_name": "López",
                 "email": "maria-page@example.com", "phone": "+56911111111",
+                "consent": True,
             },
             format="json",
         )
@@ -83,3 +84,13 @@ class PublicBookingPageTests(BookingScenarioMixin, TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'data-theme="dark"')
+
+    def test_booking_page_includes_legal_links_and_web_base(self):
+        response = self.client.get(self.path)
+
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertIn('data-web-base-url="http://127.0.0.1:5173"', html)
+        self.assertIn('id="booking-consent"', html)
+        self.assertIn("/legal/terminos", html)
+        self.assertIn("/legal/cookies", html)

@@ -302,6 +302,18 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<bool> acceptLegal() async {
+    try {
+      await api.postMap('/api/v1/legal/accept/');
+      await _loadBootstrap();
+      return true;
+    } on ApiException catch (error) {
+      errorMessage = error.message;
+      notifyListeners();
+      return false;
+    }
+  }
+
   Future<void> loadPlans() async {
     try {
       final data = await api.getList('/api/v1/plans/');
@@ -521,6 +533,36 @@ class AppState extends ChangeNotifier {
           : error.message;
     } finally {
       if (!silent) _stopBusy();
+    }
+  }
+
+  Future<String?> billingCheckout() async {
+    try {
+      final data = await api.postMap('/api/v1/billing/payment-method/checkout/');
+      return data['checkout_url']?.toString();
+    } on ApiException catch (error) {
+      errorMessage = error.message;
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<void> refreshBilling() async {
+    try {
+      await _loadBootstrap();
+    } on ApiException catch (error) {
+      errorMessage = error.message;
+      notifyListeners();
+    }
+  }
+
+  Future<void> cancelBilling() async {
+    try {
+      await api.postMap('/api/v1/billing/payment-method/cancel/');
+      await _loadBootstrap();
+    } on ApiException catch (error) {
+      errorMessage = error.message;
+      notifyListeners();
     }
   }
 

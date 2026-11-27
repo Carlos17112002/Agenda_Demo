@@ -1,7 +1,11 @@
+import logging
+
+from django.conf import settings
 from django.db.models import Prefetch
+from django.http import Http404, HttpResponseRedirect
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -14,10 +18,16 @@ from apps.tenancy.permissions import HasTenantContext, HasTenantPermission
 from apps.tenancy.serializers import SaasCompanyCreateSerializer
 
 from .gating import current_subscription
-from .models import Invoice, Payment, Plan, Subscription
+from .gateway import GatewayError, fake_authorize, get_gateway
+from .gateway.signature import verify_mercadopago_signature
+from .models import BillingPaymentMethod, Invoice, Payment, Plan, Subscription
+from .payment_methods import (
+    cancel_payment_method, reconcile_method, refresh_payment_method, start_checkout,
+)
 from .permissions import IsSaasAdmin
 from .serializers import (
-    CancelSubscriptionSerializer, ChangePlanSerializer, CompanyStatusSerializer,
+    CancelSubscriptionSerializer, ChangePlanSerializer, CompanyBillingSerializer,
+    CompanyStatusSerializer,
     InvoiceSerializer, PaymentSerializer, PlanSerializer, PlanWriteSerializer,
     PublicPlanSerializer, RecordPaymentSerializer, SaasCompanySerializer,
     SubscriptionCreateSerializer, SubscriptionSerializer,
@@ -26,6 +36,9 @@ from .services import (
     cancel_subscription, change_plan, expire_subscription, record_payment,
     resume_subscription, saas_summary, start_subscription,
 )
+from .snapshot import billing_snapshot
+
+logger = logging.getLogger(__name__)
 
 
 def tenant_of(request):
@@ -296,7 +309,10 @@ class SaasCompanyViewSet(viewsets.ReadOnlyModelViewSet):
             "temporary_password": result["password"],
             "booking_url": booking_url(company),
             "subscription": subscription_payload(subscription) if subscription else None,
-            "detail": "Empresa creada. Comparte estas credenciales con el cliente.",
+            "detail": (
+                "Empresa creada. Comparte estas credenciales con el cliente. "
+                "Al ingresar por primera vez deberá registrar su método de pago."
+            ),
         }, status=status.HTTP_201_CREATED)
 
     def get_queryset(self):
@@ -322,9 +338,176 @@ class SaasCompanyViewSet(viewsets.ReadOnlyModelViewSet):
                      instance=company, metadata={"previous": previous, "current": company.status})
         return Response(SaasCompanySerializer(company).data)
 
+    @action(detail=True, methods=["patch"], url_path="billing")
+    def billing_settings(self, request, pk=None):
+        serializer = CompanyBillingSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        company = self.get_object()
+        previous = company.billing_exempt
+        company.billing_exempt = serializer.validated_data["billing_exempt"]
+        company.billing_exempt_reason = (
+            serializer.validated_data.get("billing_exempt_reason", "").strip()
+            if company.billing_exempt else ""
+        )
+        company.save(update_fields=[
+            "billing_exempt", "billing_exempt_reason", "updated_at",
+        ])
+        record_event(
+            company=company, actor=request.user, action="company.billing_exempt_changed",
+            instance=company,
+            metadata={"previous": previous, "current": company.billing_exempt,
+                      "reason": company.billing_exempt_reason},
+        )
+        return Response(SaasCompanySerializer(company).data)
+
 
 class SaasSummaryView(APIView):
     permission_classes = [IsAuthenticated, IsSaasAdmin]
 
     def get(self, request):
         return Response(saas_summary(), status=status.HTTP_200_OK)
+
+
+class GatewayUnavailable(APIException):
+    status_code = 503
+    default_detail = "La pasarela de pago no está disponible."
+    default_code = "gateway_unavailable"
+
+
+class BillingSnapshotView(APIView):
+    """Lectura del estado de cobro para cualquier miembro de la empresa.
+
+    No usa HasTenantPermission a propósito: recepción y trabajadores también
+    quedan bloqueados y necesitan ver la página de activación. Solo se expone
+    el snapshot, nunca datos de la tarjeta completos.
+    """
+
+    permission_classes = [IsAuthenticated, HasTenantContext]
+
+    def get(self, request):
+        return Response(billing_snapshot(tenant_of(request)))
+
+
+class BillingPaymentMethodViewSet(viewsets.GenericViewSet):
+    permission_classes = [IsAuthenticated, HasTenantContext, HasTenantPermission]
+    permission_map = {
+        "checkout": "subscription.manage",
+        "refresh": "subscription.read",
+        "cancel": "subscription.manage",
+    }
+
+    def get_required_tenant_permission(self):
+        return self.permission_map.get(self.action)
+
+    @action(detail=False, methods=["post"])
+    def checkout(self, request):
+        company = tenant_of(request)
+        try:
+            result = start_checkout(company, actor=request.user)
+        except GatewayError as exc:
+            raise GatewayUnavailable(str(exc))
+        return Response(result, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def refresh(self, request):
+        company = tenant_of(request)
+        try:
+            refresh_payment_method(company)
+        except GatewayError as exc:
+            raise GatewayUnavailable(str(exc))
+        return Response(billing_snapshot(company))
+
+    @action(detail=False, methods=["post"])
+    def cancel(self, request):
+        company = tenant_of(request)
+        try:
+            cancel_payment_method(company, actor=request.user)
+        except GatewayError as exc:
+            raise GatewayUnavailable(str(exc))
+        return Response(billing_snapshot(company))
+
+
+class FakeCheckoutView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, reference):
+        if settings.BILLING_GATEWAY != "fake":
+            raise Http404
+        back_url = fake_authorize(reference)
+        if back_url is None:
+            raise Http404
+        return HttpResponseRedirect(back_url)
+
+
+class MercadoPagoWebhookView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        data_id = str(
+            request.data.get("data", {}).get("id")
+            or request.query_params.get("data.id")
+            or request.query_params.get("id")
+            or ""
+        )
+        request_id = request.headers.get("x-request-id", "")
+        signature = request.headers.get("x-signature", "")
+        if not verify_mercadopago_signature(
+            signature, request_id, data_id, settings.MERCADOPAGO_WEBHOOK_SECRET,
+        ):
+            logger.warning(
+                "Webhook de Mercado Pago con firma inválida (data_id=%s, request_id=%s)",
+                data_id, request_id,
+            )
+            return Response({"detail": "Firma inválida."}, status=401)
+        topic = (
+            request.data.get("type") or request.query_params.get("type")
+            or request.data.get("topic") or request.query_params.get("topic") or ""
+        )
+        try:
+            if topic == "subscription_preapproval":
+                method = BillingPaymentMethod.objects.filter(
+                    provider_reference=data_id,
+                ).first()
+                if method is not None:
+                    reconcile_method(method)
+            elif topic == "subscription_authorized_payment":
+                remote = get_gateway().get_authorized_payment(data_id)
+                if remote is not None:
+                    method = BillingPaymentMethod.objects.filter(
+                        provider_reference=remote.preapproval_reference,
+                    ).first()
+                    if method is not None:
+                        reconcile_method(method)
+        except GatewayError:
+            return Response({"detail": "Pasarela no disponible."}, status=503)
+        return Response({"status": "ok"})
+
+
+class BillingReconcileView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        expected = settings.BILLING_RECONCILE_TOKEN
+        if not expected or request.headers.get("x-billing-token") != expected:
+            return Response({"detail": "No autorizado."}, status=401)
+        methods = BillingPaymentMethod.objects.filter(
+            status__in=[
+                BillingPaymentMethod.Status.AUTHORIZED,
+                BillingPaymentMethod.Status.PAUSED,
+            ],
+        )
+        checked = 0
+        recorded = 0
+        errors = 0
+        for method in methods:
+            checked += 1
+            try:
+                recorded += reconcile_method(method)
+            except GatewayError:
+                errors += 1
+        return Response({
+            "checked": checked, "recorded": recorded, "errors": errors,
+        })

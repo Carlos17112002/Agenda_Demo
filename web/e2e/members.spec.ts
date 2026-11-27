@@ -30,7 +30,7 @@ test('crea un usuario con local, fuerza el cambio de clave y abre la agenda en e
   await credentials.getByRole('button', { name: 'Entendido' }).click();
 
   await page.getByRole('button', { name: 'Salir' }).click();
-  await expect(page.getByRole('heading', { name: 'Panel del operador' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Bienvenido de nuevo' })).toBeVisible();
   await page.getByLabel('Correo').fill(email);
   await page.getByLabel('Contraseña').fill(password);
   await page.getByRole('button', { name: 'Entrar' }).click();

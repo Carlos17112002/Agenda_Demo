@@ -1,5 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../core/app_config.dart';
+
 class SessionSnapshot {
   SessionSnapshot({
     required this.baseUrl,
@@ -39,7 +41,7 @@ class SessionStore {
     final refresh = await _storage.read(key: _refreshKey);
     if (access == null || refresh == null) return null;
     return SessionSnapshot(
-      baseUrl: await _storage.read(key: _baseUrlKey) ?? 'http://127.0.0.1:8000',
+      baseUrl: await _storage.read(key: _baseUrlKey) ?? defaultApiBaseUrl,
       accessToken: access,
       refreshToken: refresh,
       contextId: await _storage.read(key: _contextKey),

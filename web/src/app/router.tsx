@@ -4,6 +4,7 @@ import { CompanyChooserPage } from '../features/companies/CompanyChooserPage';
 import { LoginPage } from '../features/auth/LoginPage';
 import { ChangePasswordPage } from '../features/auth/ChangePasswordPage';
 import { AgendaPage } from '../features/agenda/AgendaPage';
+import { BillingPage } from '../features/billing/BillingPage';
 import { BrandingPage } from '../features/branding/BrandingPage';
 import { SucursalesPage } from '../features/branches/SucursalesPage';
 import { CustomersPage } from '../features/customers/CustomersPage';
@@ -13,10 +14,12 @@ import { ServicesPage } from '../features/services/ServicesPage';
 import { SummaryPage } from '../features/summary/SummaryPage';
 import { TeamPage } from '../features/team/TeamPage';
 import { AppLayout } from './AppLayout';
+import { LegalDocumentPage } from '../features/legal/LegalDocumentPage';
 import { PublicPricingPage } from '../features/public/PublicPricingPage';
 import { VerifyEmailPage } from '../features/public/VerifyEmailPage';
 import { SaasAdminLayout } from '../features/saas/SaasAdminLayout';
 import { SaasCompaniesPage } from '../features/saas/SaasCompaniesPage';
+import { SaasLegalPage } from '../features/saas/SaasLegalPage';
 import { SaasPlansPage } from '../features/saas/SaasPlansPage';
 import {
   AccessDeniedPage,
@@ -24,6 +27,7 @@ import {
   NotFoundPage,
   RequireAuthenticated,
   RequireOwner,
+  RequirePaymentMethod,
   RequirePermission,
   RequireReady,
   RequireSaasAdmin,
@@ -32,6 +36,10 @@ import { HomeRedirect } from './HomeRedirect';
 
 export const routeObjects: RouteObject[] = [
   { path: '/precios', element: <PublicPricingPage /> },
+  { path: '/legal/terminos', element: <LegalDocumentPage kind="terminos" /> },
+  { path: '/legal/privacidad', element: <LegalDocumentPage kind="privacidad" /> },
+  { path: '/legal/cookies', element: <LegalDocumentPage kind="cookies" /> },
+  { path: '/legal/reembolsos', element: <LegalDocumentPage kind="reembolsos" /> },
   { path: '/verificar', element: <VerifyEmailPage /> },
   { path: '/login', element: <LoginPage /> },
   {
@@ -52,6 +60,7 @@ export const routeObjects: RouteObject[] = [
     children: [
       { index: true, element: <SaasCompaniesPage /> },
       { path: 'planes', element: <SaasPlansPage /> },
+      { path: 'legal', element: <SaasLegalPage /> },
     ],
   },
   {
@@ -65,12 +74,26 @@ export const routeObjects: RouteObject[] = [
     ),
   },
   {
+    path: '/facturacion',
+    element: (
+      <RequireAuthenticated>
+        <RequireReady>
+          <ForcePasswordChange>
+            <BillingPage />
+          </ForcePasswordChange>
+        </RequireReady>
+      </RequireAuthenticated>
+    ),
+  },
+  {
     path: '/',
     element: (
       <RequireAuthenticated>
         <RequireReady>
           <ForcePasswordChange>
-            <AppLayout />
+            <RequirePaymentMethod>
+              <AppLayout />
+            </RequirePaymentMethod>
           </ForcePasswordChange>
         </RequireReady>
       </RequireAuthenticated>

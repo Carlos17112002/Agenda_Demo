@@ -38,7 +38,7 @@ test('cierra la sesión y limpia el almacenamiento', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: 'Salir' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Panel del operador' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Bienvenido de nuevo' })).toBeVisible();
   const keys = await page.evaluate(() => Object.keys(localStorage));
   expect(keys).toEqual([]);
 });

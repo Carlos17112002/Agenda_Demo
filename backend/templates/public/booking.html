@@ -34,7 +34,8 @@
         data-cancel-base="{{ cancel_base }}"
         data-reschedule-base="{{ reschedule_base }}"
         data-initial-code="{{ initial_code }}"
-        data-primary-color="{{ branding.primary_color }}">
+        data-primary-color="{{ branding.primary_color }}"
+        data-web-base-url="{{ web_base_url }}">
     <noscript>
       <p class="alert">Activa JavaScript en tu navegador para reservar en línea.</p>
     </noscript>
@@ -111,6 +112,14 @@
             <label class="field"><span>Teléfono</span><input name="phone" type="tel" autocomplete="tel" maxlength="32"></label>
           </div>
           <label class="field"><span>Notas (opcional)</span><textarea name="notes" rows="3" maxlength="500"></textarea></label>
+          <label class="consent" for="booking-consent">
+            <input id="booking-consent" type="checkbox" />
+            <span>
+              Acepto los <a href="{{ web_base_url }}/legal/terminos" target="_blank" rel="noreferrer noopener">términos</a>
+              y la <a href="{{ web_base_url }}/legal/privacidad" target="_blank" rel="noreferrer noopener">política de privacidad</a>
+              y autorizo a {{ branding.display_name }} a usar mis datos para gestionar esta reserva.
+            </span>
+          </label>
           <div id="form-error" class="alert" role="alert" hidden></div>
           <button id="submit-booking" class="primary" type="submit">Confirmar reserva</button>
         </form>
@@ -153,7 +162,20 @@
     </section>
   </main>
 
-  <footer class="footer">Reservas en línea · {{ branding.display_name }}</footer>
+  <footer class="footer">
+    <span>Reservas en línea · {{ branding.display_name }}</span>
+    <nav class="footer-links" aria-label="Legal">
+      <a href="{{ web_base_url }}/legal/terminos" target="_blank" rel="noreferrer noopener">Términos</a>
+      <a href="{{ web_base_url }}/legal/privacidad" target="_blank" rel="noreferrer noopener">Privacidad</a>
+      <a href="{{ web_base_url }}/legal/cookies" target="_blank" rel="noreferrer noopener">Cookies</a>
+      <a href="{{ web_base_url }}/legal/reembolsos" target="_blank" rel="noreferrer noopener">Reembolsos</a>
+      <button type="button" id="booking-cookie-preferences">Preferencias de cookies</button>
+    </nav>
+  </footer>
+  <div id="cookie-notice" class="cookie-notice" hidden>
+    <p>Usamos solo cookies necesarias para procesar tu reserva. Sin publicidad ni seguimiento.</p>
+    <button type="button" id="cookie-notice-accept">Entendido</button>
+  </div>
 
   {{ payload|json_script:"public-company-data" }}
   <script src="{% static 'public/booking.js' %}" defer></script>

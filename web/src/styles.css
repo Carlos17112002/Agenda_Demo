@@ -28,6 +28,9 @@
   --status-canceled-fg: #9f1239;
   --status-noshow-bg: #fef3c7;
   --status-noshow-fg: #92400e;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 24px 48px -32px rgb(15 23 42 / 0.4);
+  --shadow-raised: 0 1px 1px rgb(15 23 42 / 0.06), 0 12px 24px -16px rgb(15 23 42 / 0.45);
+  --glow-strength: 8%;
 }
 
 [data-theme='dark'] {
@@ -53,6 +56,9 @@
   --status-canceled-fg: #ffe4e6;
   --status-noshow-bg: #451a03;
   --status-noshow-fg: #fef3c7;
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.02), 0 24px 48px -28px rgb(0 0 0 / 0.8);
+  --shadow-raised: 0 1px 0 rgb(255 255 255 / 0.03), 0 12px 24px -14px rgb(0 0 0 / 0.8);
+  --glow-strength: 12%;
 }
 
 html,
@@ -66,4 +72,89 @@ body {
   background: var(--surface);
   color: var(--ink);
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@layer components {
+  .app-shell {
+    background:
+      radial-gradient(
+        900px 420px at 88% -12%,
+        color-mix(in srgb, var(--brand-primary) var(--glow-strength), transparent),
+        transparent 70%
+      ),
+      var(--surface);
+    background-attachment: fixed;
+  }
+
+  .login-brand-panel {
+    background:
+      radial-gradient(
+        520px 280px at 18% 12%,
+        color-mix(in srgb, var(--brand-primary) 22%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(420px 240px at 85% 85%, rgba(56, 189, 248, 0.16), transparent 70%),
+      linear-gradient(160deg, #0b1120 0%, #111827 55%, #1f2937 100%);
+    color: #f8fafc;
+  }
+
+  .public-hero {
+    margin-top: 1.5rem;
+    background:
+      radial-gradient(
+        600px 260px at 12% 0%,
+        color-mix(in srgb, var(--brand-primary) 24%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(460px 220px at 78% 20%, rgba(248, 113, 113, 0.16), transparent 70%),
+      linear-gradient(135deg, #0b1120 0%, #111827 55%, #1f2937 100%);
+    color: #f8fafc;
+    box-shadow: 0 30px 80px -40px rgb(15 23 42 / 0.55);
+  }
+}
+
+@layer base {
+  ::selection {
+    background: color-mix(in srgb, var(--brand-primary) 24%, transparent);
+  }
+
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.02em;
+  }
+
+  main thead th {
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  main tbody tr {
+    transition: background-color 150ms ease;
+  }
+
+  main .bg-panel.border-line {
+    box-shadow: var(--shadow-card);
+  }
+
+  main tbody tr:hover {
+    background-color: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+
+  main table a {
+    text-underline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
 }

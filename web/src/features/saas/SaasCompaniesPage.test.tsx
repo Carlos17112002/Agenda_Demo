@@ -28,6 +28,9 @@ const companyFixture: SaasCompany = {
     current_period_end: '2026-12-20T12:00:00Z',
     trial_ends_at: null,
   },
+  billing_exempt: false,
+  billing_exempt_reason: '',
+  payment_method: null,
 };
 
 const planFixture: SaasPlan = {
@@ -140,6 +143,7 @@ describe('SaasCompaniesPage', () => {
     await userEvent.type(screen.getByLabelText('Correo del propietario'), 'duena@nuevamarca.cl');
     await screen.findByRole('option', { name: 'Básico' });
     await userEvent.selectOptions(screen.getByLabelText('Plan'), 'basico');
+    await userEvent.click(screen.getByRole('checkbox'));
     await userEvent.click(screen.getByRole('button', { name: 'Crear empresa' }));
 
     await waitFor(() =>
@@ -148,6 +152,7 @@ describe('SaasCompaniesPage', () => {
         slug: 'nueva-marca',
         email: 'duena@nuevamarca.cl',
         plan: 'basico',
+        consent: true,
       }),
     );
     expect(await screen.findByTestId('temporary-password')).toHaveTextContent('Temp-Marca-2026!');
@@ -260,6 +265,42 @@ describe('SaasCompaniesPage', () => {
     await waitFor(() => expect(statusBody).toEqual({ status: 'active' }));
   });
 
+  test('permite marcar cortesía desde el diálogo', async () => {
+    let listRequests = 0;
+    useListHandlers([companyFixture], () => {
+      listRequests += 1;
+    });
+    let billingBody: unknown = null;
+    server.use(
+      http.patch(
+        'http://api.test/api/v1/saas/companies/saas-company-1/billing/',
+        async ({ request }) => {
+          billingBody = await request.json();
+          return HttpResponse.json({
+            ...companyFixture,
+            billing_exempt: true,
+            billing_exempt_reason: 'Cliente antiguo',
+          });
+        },
+      ),
+    );
+    renderPage();
+
+    await screen.findByText('Estudio Aurora');
+    await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    await userEvent.click(await screen.findByLabelText('Marcar como cortesía (no cobrar)'));
+    await userEvent.type(screen.getByLabelText('Motivo de la cortesía'), 'Cliente antiguo');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() =>
+      expect(billingBody).toEqual({
+        billing_exempt: true,
+        billing_exempt_reason: 'Cliente antiguo',
+      }),
+    );
+    await waitFor(() => expect(listRequests).toBe(2));
+  });
+
   test('sin suscripción abierta no permite cambiar el plan', async () => {
     useListHandlers([{ ...companyFixture, subscription: null }]);
     renderPage();
@@ -269,6 +310,22 @@ describe('SaasCompaniesPage', () => {
 
     expect(await screen.findByLabelText('Plan')).toBeDisabled();
     expect(screen.getByText('La empresa no tiene una suscripción abierta.')).toBeInTheDocument();
+  });
+
+  test('bloquea la creación sin declarar autorización del cliente', async () => {
+    useListHandlers([]);
+    renderPage();
+
+    await screen.findByText('Todavía no hay empresas.');
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva empresa' }));
+    await userEvent.type(screen.getByLabelText('Nombre de la empresa'), 'Nueva Marca');
+    await userEvent.type(screen.getByLabelText('Correo del propietario'), 'duena@nuevamarca.cl');
+    await screen.findByRole('option', { name: 'Básico' });
+    await userEvent.click(screen.getByRole('button', { name: 'Crear empresa' }));
+
+    expect(
+      await screen.findByText('Debes declarar que cuentas con la autorización del cliente.'),
+    ).toBeInTheDocument();
   });
 
   test('muestra el error del servidor al crear una empresa', async () => {
@@ -286,6 +343,7 @@ describe('SaasCompaniesPage', () => {
     await userEvent.type(screen.getByLabelText('Correo del propietario'), 'duena@nuevamarca.cl');
     await screen.findByRole('option', { name: 'Básico' });
     await userEvent.selectOptions(screen.getByLabelText('Plan'), 'basico');
+    await userEvent.click(screen.getByRole('checkbox'));
     await userEvent.click(screen.getByRole('button', { name: 'Crear empresa' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(

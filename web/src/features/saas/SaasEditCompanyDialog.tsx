@@ -7,7 +7,7 @@ import type { SaasCompany, SaasPlan } from '../../api/types';
 import { Button } from '../../components/ui/Button';
 import { Dialog } from '../../components/ui/Dialog';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
-import { Field, Select } from '../../components/ui/Field';
+import { Field, Input, Select } from '../../components/ui/Field';
 
 const ACTIVE_STATUSES = ['trial', 'active'];
 
@@ -30,11 +30,15 @@ export function SaasEditCompanyDialog({
   const initiallyActive = company ? ACTIVE_STATUSES.includes(company.status) : true;
   const [planId, setPlanId] = useState('');
   const [isActive, setIsActive] = useState(true);
+  const [exempt, setExempt] = useState(false);
+  const [exemptReason, setExemptReason] = useState('');
 
   useEffect(() => {
     if (!open || !company) return;
     setPlanId(currentPlanId);
     setIsActive(initiallyActive);
+    setExempt(company.billing_exempt);
+    setExemptReason(company.billing_exempt_reason);
   }, [company, currentPlanId, initiallyActive, open]);
 
   const mutation = useMutation({
@@ -46,6 +50,17 @@ export function SaasEditCompanyDialog({
       }
       if (company.subscription && planId && planId !== currentPlanId) {
         requests.push(saasApi.changePlan(company.subscription.id, planId));
+      }
+      if (
+        company &&
+        (exempt !== company.billing_exempt || exemptReason !== company.billing_exempt_reason)
+      ) {
+        requests.push(
+          saasApi.updateBilling(company.id, {
+            billing_exempt: exempt,
+            billing_exempt_reason: exempt ? exemptReason : '',
+          }),
+        );
       }
       await Promise.all(requests);
     },
@@ -127,6 +142,36 @@ export function SaasEditCompanyDialog({
           <p className="mt-1 text-xs text-muted">
             Al desactivarla, nadie podrá ingresar al panel de esa empresa.
           </p>
+        </div>
+
+        <div>
+          <label
+            htmlFor="saas-company-exempt"
+            className="flex items-center gap-3 text-sm font-medium text-ink"
+          >
+            <input
+              id="saas-company-exempt"
+              type="checkbox"
+              className="h-4 w-4 accent-brand"
+              checked={exempt}
+              onChange={(event) => setExempt(event.target.checked)}
+            />
+            Marcar como cortesía (no cobrar)
+          </label>
+          <p className="mt-1 text-xs text-muted">
+            La empresa podrá usar el panel sin registrar tarjeta.
+          </p>
+          {exempt ? (
+            <Field label="Motivo de la cortesía" htmlFor="saas-company-exempt-reason">
+              <Input
+                id="saas-company-exempt-reason"
+                type="text"
+                value={exemptReason}
+                onChange={(event) => setExemptReason(event.target.value)}
+                maxLength={240}
+              />
+            </Field>
+          ) : null}
         </div>
       </div>
     </Dialog>

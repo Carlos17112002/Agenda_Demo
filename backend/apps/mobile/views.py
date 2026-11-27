@@ -8,7 +8,10 @@ from rest_framework.views import APIView
 
 from apps.billing.gating import current_subscription
 from apps.billing.models import PlanFeature, Subscription
+from apps.billing.payment_methods import maybe_reconcile
 from apps.billing.serializers import SubscriptionSerializer
+from apps.billing.snapshot import billing_snapshot
+from apps.legal.services import acceptance_status
 from apps.identity.models import Membership
 from apps.tenancy.branding import branding_payload
 from apps.tenancy.models import Branch, Company
@@ -57,6 +60,7 @@ class MobileBootstrapView(APIView):
 
         permissions = effective_permissions(membership)
         billing_state, subscription, features = billing_overview(company)
+        maybe_reconcile(company)
         branches = Branch.objects.filter(company=company).order_by("name")
         worker = (WorkerProfile.objects.filter(
             company=company, membership=membership, active=True,
@@ -125,6 +129,8 @@ class MobileBootstrapView(APIView):
             "features": features,
             "modules": modules,
             "billing_state": billing_state,
+            "billing": billing_snapshot(company),
+            "legal": acceptance_status(company=company, user=request.user),
             "subscription": (
                 SubscriptionSerializer(subscription).data if subscription else None
             ),

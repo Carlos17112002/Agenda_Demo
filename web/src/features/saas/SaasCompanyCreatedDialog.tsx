@@ -51,6 +51,10 @@ export function SaasCompanyCreatedDialog({
       <p className="mt-4 text-xs text-muted">
         Al primer ingreso se pedirá cambiar la clave por una propia.
       </p>
+      <p className="mt-4 rounded-lg border border-line bg-surface px-3 py-2 text-xs text-muted">
+        Recuerda al cliente que, al ingresar por primera vez, deberá registrar un método de pago
+        para usar el panel y la app. La página pública de reservas seguirá funcionando.
+      </p>
     </Dialog>
   );
 }
