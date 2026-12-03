@@ -1,7 +1,12 @@
 import type { BookingListParams, AvailabilityParams } from './agenda';
 import type { CustomerListParams } from './customers';
-import type { AssetListParams, DocumentListParams } from './inventory';
+import type {
+  AssetListParams, BatchListParams, DocumentListParams, ProductListParams,
+  SerialListParams, StockListParams,
+} from './inventory';
+import type { PurchaseListParams } from './purchases';
 import type { ServiceListParams } from './services';
+import type { TransferListParams } from './transfers';
 import type { SummaryParams } from './summary';
 import type { UUID } from './types';
 
@@ -32,12 +37,25 @@ export const queryKeys = {
   cashSummary: (companyId: UUID, params: SummaryParams) => list('cash-summary', companyId, params),
   branding: (companyId: UUID) => ['branding', companyId] as const,
   branches: (companyId: UUID) => ['branches', companyId] as const,
-  inventoryProducts: (companyId: UUID, params: AssetListParams) =>
+  inventoryProducts: (companyId: UUID, params: ProductListParams | AssetListParams) =>
     list('inventory-products', companyId, params),
   inventoryDocuments: (companyId: UUID, params: DocumentListParams) =>
     list('inventory-documents', companyId, params),
   inventoryPhoto: (companyId: UUID, productId: UUID) =>
     ['inventory-photo', companyId, productId] as const,
+  inventoryVariants: (companyId: UUID, productId: UUID) =>
+    ['inventory-variants', companyId, productId] as const,
+  inventoryWarehouses: (companyId: UUID) =>
+    ['inventory-warehouses', companyId] as const,
+  inventoryStock: (companyId: UUID, params: StockListParams) =>
+    list('inventory-stock', companyId, params),
+  inventoryBatches: (companyId: UUID, params: BatchListParams) =>
+    list('inventory-batches', companyId, params),
+  inventorySerials: (companyId: UUID, params: SerialListParams) =>
+    list('inventory-serials', companyId, params),
+  purchases: (companyId: UUID, params: PurchaseListParams) => list('purchases', companyId, params),
+  transfers: (companyId: UUID, params: TransferListParams) => list('transfers', companyId, params),
+  suppliers: (companyId: UUID) => ['suppliers', companyId] as const,
   members: (companyId: UUID, params: object) => list('members', companyId, params),
   memberGrants: (companyId: UUID, membershipId: UUID) =>
     ['member-grants', companyId, membershipId] as const,

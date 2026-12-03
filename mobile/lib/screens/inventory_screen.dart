@@ -3,9 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../core/formatters.dart';
 import '../core/theme.dart';
+import '../data/api_client.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import 'purchases_screen.dart';
+import 'transfers_screen.dart';
 
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key});
@@ -83,6 +86,37 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   ],
                 ),
               ),
+              if (app.can('purchases.read'))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const PurchasesScreen(),
+                            ),
+                          ),
+                          icon: const Icon(Icons.shopping_cart_outlined),
+                          label: const Text('Compras'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const TransfersScreen(),
+                            ),
+                          ),
+                          icon: const Icon(Icons.swap_horiz_rounded),
+                          label: const Text('Traspasos'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
                 child: Wrap(
@@ -119,6 +153,15 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   ],
                 ),
               ),
+              if (enabled)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                  child: BatchSection(
+                    expiring: app.batchesExpiring(30),
+                    expired: app.batchesExpired,
+                    onSearch: () => _openSerialSearch(app),
+                  ),
+                ),
               if (!enabled)
                 const EmptyState(
                   icon: Icons.lock_outline_rounded,
@@ -166,7 +209,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   static bool _isLow(ProductRecord product, double quantity) =>
-      product.reorderPoint > 0 && quantity <= product.reorderPoint;
+      product.alertThreshold > 0 && quantity <= product.alertThreshold;
 
   Future<void> _openDetail(
     BuildContext context,
@@ -221,28 +264,53 @@ class _InventoryScreenState extends State<InventoryScreen> {
                       child: Row(
                         children: [
                           Expanded(
-                            child: Text(
-                              row.warehouseName.isEmpty
-                                  ? 'Bodega'
-                                  : row.warehouseName,
-                              style: const TextStyle(fontSize: 13.5),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  row.warehouseName.isEmpty
+                                      ? 'Bodega'
+                                      : row.warehouseName,
+                                  style: const TextStyle(fontSize: 13.5),
+                                ),
+                                if (row.variantName.isNotEmpty)
+                                  Text(
+                                    row.variantName,
+                                    style: TextStyle(
+                                      color: context.palette.muted,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                          Text(
-                            formatQuantity(row.quantity),
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: row.lowStock
-                                  ? Theme.of(context).colorScheme.error
-                                  : context.palette.onSurface,
-                            ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                formatQuantity(row.available),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: row.lowStock
+                                      ? Theme.of(context).colorScheme.error
+                                      : context.palette.onSurface,
+                                ),
+                              ),
+                              Text(
+                                'disp. · ${formatQuantity(row.quantity)} total',
+                                style: TextStyle(
+                                  color: context.palette.muted,
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
                 const SizedBox(height: 8),
                 Text(
-                  'Punto de reorden: ${formatQuantity(product.reorderPoint)}',
+                  'Mínimo: ${formatQuantity(product.alertThreshold)}',
                   style: TextStyle(
                     color: context.palette.muted,
                     fontSize: 12,
@@ -288,7 +356,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => _MovementSheet(product: product),
+      builder: (_) => MovementSheet(
+        products: app.products,
+        warehouses: app.warehouses,
+        variantsFor: app.variantsFor,
+        product: product,
+      ),
     );
     if (payload == null || !context.mounted) return;
     await app.queueOperation('inventory.movement', payload);
@@ -306,6 +379,224 @@ class _InventoryScreenState extends State<InventoryScreen> {
         backgroundColor: conflict.isNotEmpty
             ? Theme.of(context).colorScheme.error
             : context.palette.surfaceAlt,
+      ),
+    );
+  }
+
+  Future<void> _openSerialSearch(AppState app) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.palette.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _SerialSearchSheet(app: app),
+    );
+  }
+}
+
+class BatchSection extends StatelessWidget {
+  const BatchSection({
+    super.key,
+    required this.expiring,
+    required this.expired,
+    required this.onSearch,
+  });
+
+  final List<BatchRecord> expiring;
+  final List<BatchRecord> expired;
+  final VoidCallback onSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text('Lotes', style: theme.textTheme.titleMedium),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: onSearch,
+                  icon: const Icon(Icons.qr_code_2),
+                  label: const Text('Buscar serie'),
+                ),
+              ],
+            ),
+            if (expired.isNotEmpty) ...[
+              Text('Vencidos', style: theme.textTheme.labelLarge),
+              ...expired.map(
+                (batch) => _BatchLine(batch: batch, tone: Colors.red),
+              ),
+            ],
+            if (expiring.isNotEmpty) ...[
+              Text('Por vencer (30 días)', style: theme.textTheme.labelLarge),
+              ...expiring.map(
+                (batch) => _BatchLine(batch: batch, tone: Colors.orange),
+              ),
+            ],
+            if (expired.isEmpty && expiring.isEmpty)
+              Text('Sin lotes por vencer.', style: theme.textTheme.bodySmall),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BatchLine extends StatelessWidget {
+  const _BatchLine({required this.batch, required this.tone});
+
+  final BatchRecord batch;
+  final Color tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final vence = batch.expiresOn == null
+        ? ''
+        : ' · vence ${batch.expiresOn!.day}/${batch.expiresOn!.month}/${batch.expiresOn!.year}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Icon(Icons.inventory_2_outlined, size: 16, color: tone),
+          const SizedBox(width: 8),
+          Text(
+            batch.lotCode,
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '${batch.productName} · ${formatQuantity(batch.quantity)}$vence',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SerialSearchSheet extends StatefulWidget {
+  const _SerialSearchSheet({required this.app});
+
+  final AppState app;
+
+  @override
+  State<_SerialSearchSheet> createState() => _SerialSearchSheetState();
+}
+
+class _SerialSearchSheetState extends State<_SerialSearchSheet> {
+  final _query = TextEditingController();
+  List<SerialRecord> _results = const [];
+  String? _error;
+  bool _loading = false;
+  bool _searched = false;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search() async {
+    final q = _query.text.trim();
+    if (q.length < 2) {
+      setState(() {
+        _error = 'Escribe al menos 2 caracteres.';
+        _results = const [];
+        _searched = false;
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final results = await widget.app.searchSerials(q);
+      if (!mounted) return;
+      setState(() {
+        _results = results;
+        _searched = true;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        22,
+        18,
+        22,
+        22 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Buscar serie',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _query,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _search(),
+              decoration: InputDecoration(
+                labelText: 'Número de serie',
+                suffixIcon: IconButton(
+                  tooltip: 'Buscar',
+                  onPressed: _loading ? null : _search,
+                  icon: const Icon(Icons.search_rounded),
+                ),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              ErrorNote(_error!),
+            ],
+            if (_loading) ...[
+              const SizedBox(height: 16),
+              const Center(child: CircularProgressIndicator()),
+            ] else if (_searched && _results.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(
+                  'Sin resultados para esa serie.',
+                  style: TextStyle(color: context.palette.muted),
+                ),
+              )
+            else
+              for (final serial in _results)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.qr_code_2),
+                  title: Text(serial.serial),
+                  subtitle: Text(
+                    [
+                      serial.productName,
+                      serial.statusDisplay,
+                      serial.warehouseName,
+                      if (serial.saleNumber.isNotEmpty) 'Venta ${serial.saleNumber}',
+                    ].where((part) => part.isNotEmpty).join(' · '),
+                  ),
+                ),
+          ],
+        ),
       ),
     );
   }
@@ -435,9 +726,9 @@ class _ProductCard extends StatelessWidget {
                       : context.palette.onSurface,
                 ),
               ),
-              if (product.reorderPoint > 0)
+              if (product.alertThreshold > 0)
                 Text(
-                  'mín. ${formatQuantity(product.reorderPoint)}',
+                  'mín. ${formatQuantity(product.alertThreshold)}',
                   style: TextStyle(
                     color: context.palette.muted,
                     fontSize: 10.5,
@@ -451,31 +742,44 @@ class _ProductCard extends StatelessWidget {
   }
 }
 
-class _MovementSheet extends StatefulWidget {
-  const _MovementSheet({this.product});
+class MovementSheet extends StatefulWidget {
+  const MovementSheet({
+    required this.products,
+    required this.warehouses,
+    required this.variantsFor,
+    this.product,
+    super.key,
+  });
 
+  final List<ProductRecord> products;
+  final List<WarehouseRecord> warehouses;
+  final List<ProductVariantRecord> Function(String productId) variantsFor;
   final ProductRecord? product;
 
   @override
-  State<_MovementSheet> createState() => _MovementSheetState();
+  State<MovementSheet> createState() => _MovementSheetState();
 }
 
-class _MovementSheetState extends State<_MovementSheet> {
+class _MovementSheetState extends State<MovementSheet> {
   final _quantity = TextEditingController();
   final _unitCost = TextEditingController();
   final _note = TextEditingController();
+  final _lotCode = TextEditingController();
+  final _expiresOn = TextEditingController();
+  final _serials = TextEditingController();
   String _kind = 'entry';
   String? _productId;
   String? _warehouseId;
+  String _variantId = '';
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    final app = context.read<AppState>();
     _productId = widget.product?.id ??
-        (app.products.isNotEmpty ? app.products.first.id : null);
-    _warehouseId = app.warehouses.isNotEmpty ? app.warehouses.first.id : null;
+        (widget.products.isNotEmpty ? widget.products.first.id : null);
+    _warehouseId =
+        widget.warehouses.isNotEmpty ? widget.warehouses.first.id : null;
   }
 
   @override
@@ -483,7 +787,17 @@ class _MovementSheetState extends State<_MovementSheet> {
     _quantity.dispose();
     _unitCost.dispose();
     _note.dispose();
+    _lotCode.dispose();
+    _expiresOn.dispose();
+    _serials.dispose();
     super.dispose();
+  }
+
+  ProductRecord? get _product {
+    for (final product in widget.products) {
+      if (product.id == _productId) return product;
+    }
+    return null;
   }
 
   void _submit() {
@@ -496,6 +810,7 @@ class _MovementSheetState extends State<_MovementSheet> {
       setState(() => _error = 'Indica una cantidad mayor a cero.');
       return;
     }
+    final product = _product;
     final payload = <String, dynamic>{
       'warehouse': _warehouseId,
       'product': _productId,
@@ -503,16 +818,45 @@ class _MovementSheetState extends State<_MovementSheet> {
       'quantity': quantity.toStringAsFixed(3),
       'note': _note.text.trim(),
     };
+    if (_variantId.isNotEmpty) {
+      payload['variant'] = _variantId;
+    }
     final cost = double.tryParse(_unitCost.text.replaceAll(',', '.'));
     if (_kind == 'entry' && cost != null) {
       payload['unit_cost'] = cost.toStringAsFixed(4);
+    }
+    if (product != null && product.trackBatches) {
+      final lot = _lotCode.text.trim();
+      final expires = _expiresOn.text.trim();
+      if (lot.isEmpty || expires.isEmpty) {
+        setState(() => _error = 'Ingresa lote y fecha de vencimiento.');
+        return;
+      }
+      payload['lot_code'] = lot;
+      payload['expires_on'] = expires;
+    }
+    if (product != null && product.trackSerials) {
+      final serials = _serials.text
+          .split(RegExp(r'[\n,]'))
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty)
+          .toList();
+      if (serials.length != quantity.round()) {
+        setState(() => _error = 'Registra una serie por unidad.');
+        return;
+      }
+      payload['serials'] = serials;
     }
     Navigator.pop(context, payload);
   }
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
+    final product = _product;
+    final variants =
+        _productId == null
+            ? <ProductVariantRecord>[]
+            : widget.variantsFor(_productId!);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         22,
@@ -561,15 +905,30 @@ class _MovementSheetState extends State<_MovementSheet> {
             _Picker(
               label: 'Producto',
               value: _productId,
-              items: {for (final product in app.products) product.id: product.name},
-              onChanged: (value) => setState(() => _productId = value),
+              items: {for (final product in widget.products) product.id: product.name},
+              onChanged: (value) => setState(() {
+                _productId = value;
+                _variantId = '';
+              }),
             ),
+            if (variants.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _Picker(
+                label: 'Variante',
+                value: _variantId,
+                items: {
+                  '': 'Sin variante',
+                  for (final variant in variants) variant.id: variant.name,
+                },
+                onChanged: (value) => setState(() => _variantId = value ?? ''),
+              ),
+            ],
             const SizedBox(height: 12),
             _Picker(
               label: 'Bodega',
               value: _warehouseId,
               items: {
-                for (final warehouse in app.warehouses)
+                for (final warehouse in widget.warehouses)
                   warehouse.id: warehouse.name,
               },
               onChanged: (value) => setState(() => _warehouseId = value),
@@ -582,6 +941,32 @@ class _MovementSheetState extends State<_MovementSheet> {
               ),
               decoration: const InputDecoration(labelText: 'Cantidad'),
             ),
+            if (product?.trackBatches ?? false) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _lotCode,
+                decoration: const InputDecoration(labelText: 'Código de lote'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _expiresOn,
+                keyboardType: TextInputType.datetime,
+                decoration: const InputDecoration(
+                  labelText: 'Vence (AAAA-MM-DD)',
+                ),
+              ),
+            ],
+            if (product?.trackSerials ?? false) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _serials,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Series (una por línea)',
+                  helperText: 'Registra una serie por unidad',
+                ),
+              ),
+            ],
             if (_kind == 'entry') ...[
               const SizedBox(height: 12),
               TextField(

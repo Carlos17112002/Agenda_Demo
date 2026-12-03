@@ -8,12 +8,15 @@ SYNC_RESOURCES = {
         "feature": "bookings",
     },
     "products": {"permissions": ("inventory.read",), "feature": "inventory"},
+    "product_variants": {"permissions": ("inventory.read",), "feature": "inventory"},
     "categories": {"permissions": ("inventory.read",), "feature": "inventory"},
     "suppliers": {"permissions": ("inventory.read",), "feature": "inventory"},
     "documents": {"permissions": ("inventory.read",), "feature": "inventory"},
     "warehouses": {"permissions": ("inventory.read",), "feature": "inventory"},
     "stock": {"permissions": ("inventory.read",), "feature": "inventory"},
     "movements": {"permissions": ("inventory.read",), "feature": "inventory"},
+    "batches": {"permissions": ("inventory.read",), "feature": "inventory"},
+    "serials": {"permissions": ("inventory.read",), "feature": "inventory"},
 }
 
 

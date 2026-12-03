@@ -30,8 +30,8 @@ from apps.customers.views import CustomerViewSet
 from apps.legal.views import LegalAcceptView, PublicLegalView, SaasLegalView
 from apps.inventory.views import (
     CategoryViewSet, DocumentViewSet, InventoryMovementViewSet, ProductViewSet,
-    PurchaseOrderViewSet, StockBalanceViewSet, StocktakeViewSet, SupplierViewSet,
-    TransferViewSet, WarehouseViewSet,
+    PurchaseOrderViewSet, StockBalanceViewSet, StockBatchViewSet, StockSerialViewSet,
+    StocktakeViewSet, SupplierViewSet, TransferViewSet, WarehouseViewSet,
 )
 from apps.reports.views import CashSummaryView, ReportExportView, SalesSummaryView
 from apps.mobile.views import (
@@ -94,6 +94,8 @@ inventory_router.register("movements", InventoryMovementViewSet, basename="inven
 inventory_router.register("transfers", TransferViewSet, basename="inventory-transfer")
 inventory_router.register("stocktakes", StocktakeViewSet, basename="inventory-stocktake")
 inventory_router.register("documents", DocumentViewSet, basename="inventory-document")
+inventory_router.register("batches", StockBatchViewSet, basename="inventory-batch")
+inventory_router.register("serials", StockSerialViewSet, basename="inventory-serial")
 
 urlpatterns = [
     path(f"{settings.ADMIN_PATH}/", admin.site.urls),

@@ -7,11 +7,13 @@ from apps.catalog.serializers import ServiceSerializer
 from apps.customers.models import Customer
 from apps.customers.serializers import CustomerSerializer
 from apps.inventory.models import (
-    Category, Document, InventoryMovement, Product, StockBalance, Supplier, Warehouse,
+    Category, Document, InventoryMovement, Product, ProductVariant, StockBalance,
+    StockBatch, StockSerial, Supplier, Warehouse,
 )
 from apps.inventory.serializers import (
     CategorySerializer, DocumentSerializer, InventoryMovementSerializer,
-    ProductSerializer, StockBalanceSerializer, SupplierSerializer, WarehouseSerializer,
+    ProductSerializer, ProductVariantSerializer, StockBalanceSerializer, StockBatchSerializer,
+    StockSerialSerializer, SupplierSerializer, WarehouseSerializer,
 )
 from apps.tenancy.models import Branch
 from apps.tenancy.serializers import BranchSerializer
@@ -54,6 +56,10 @@ SYNC_REGISTRY = {
         Product, ProductSerializer, ("inventory.read",), feature="inventory",
         select_related=("category",),
     ),
+    "product_variants": SyncResource(
+        ProductVariant, ProductVariantSerializer, ("inventory.read",), feature="inventory",
+        select_related=("product",),
+    ),
     "categories": SyncResource(
         Category, CategorySerializer, ("inventory.read",), feature="inventory",
     ),
@@ -70,11 +76,19 @@ SYNC_REGISTRY = {
     ),
     "stock": SyncResource(
         StockBalance, StockBalanceSerializer, ("inventory.read",), feature="inventory",
-        select_related=("warehouse", "product"),
+        select_related=("warehouse", "product", "variant"),
     ),
     "movements": SyncResource(
         InventoryMovement, InventoryMovementSerializer, ("inventory.read",),
         feature="inventory", cursor_field="created_at",
-        select_related=("warehouse", "product", "actor"),
+        select_related=("warehouse", "product", "variant", "actor"),
+    ),
+    "batches": SyncResource(
+        StockBatch, StockBatchSerializer, ("inventory.read",), feature="inventory",
+        select_related=("warehouse", "product", "variant"),
+    ),
+    "serials": SyncResource(
+        StockSerial, StockSerialSerializer, ("inventory.read",), feature="inventory",
+        select_related=("warehouse", "product", "variant", "batch", "sale_line__sale"),
     ),
 }

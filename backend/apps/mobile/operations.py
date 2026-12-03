@@ -148,8 +148,11 @@ def _inventory_movement(*, company, membership, user, payload, request):
     _ensure_permission(membership, "inventory.write", warehouse.branch_id)
     movement = create_manual_movement(
         company=company, warehouse=warehouse, product=data["product"],
+        variant=data.get("variant"),
         kind=data["kind"], quantity=data["quantity"],
         unit_cost=data.get("unit_cost"), note=data.get("note", ""), actor=user,
+        lot_code=data.get("lot_code", ""), expires_on=data.get("expires_on"),
+        serials=data.get("serials"),
     )
     return InventoryMovementSerializer(movement).data
 

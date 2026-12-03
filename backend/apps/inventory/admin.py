@@ -4,7 +4,8 @@ from apps.tenancy.admin import TenantScopedAdmin
 
 from .models import (
     Category, Document, InventoryMovement, Product, PurchaseLine, PurchaseOrder, StockBalance,
-    Stocktake, StocktakeLine, Supplier, Transfer, TransferLine, Warehouse,
+    StockBatch, StockSerial, Stocktake, StocktakeLine, Supplier, SupplierPayment, Transfer,
+    TransferLine, Warehouse,
 )
 
 
@@ -58,6 +59,34 @@ class StockBalanceAdmin(TenantScopedAdmin):
         return False
 
 
+@admin.register(StockBatch)
+class StockBatchAdmin(TenantScopedAdmin):
+    list_display = ("lot_code", "product", "warehouse", "expires_on", "quantity", "active", "company")
+    list_filter = ("active", "warehouse", "company")
+    search_fields = ("lot_code", "product__name", "product__sku")
+    readonly_fields = [field.name for field in StockBatch._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(StockSerial)
+class StockSerialAdmin(TenantScopedAdmin):
+    list_display = ("serial", "product", "warehouse", "status", "company")
+    list_filter = ("status", "warehouse", "company")
+    search_fields = ("serial", "product__name", "product__sku")
+    readonly_fields = [field.name for field in StockSerial._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(InventoryMovement)
 class InventoryMovementAdmin(TenantScopedAdmin):
     list_display = ("created_at", "kind", "direction", "quantity", "product", "warehouse", "balance_after", "company")
@@ -76,7 +105,7 @@ class InventoryMovementAdmin(TenantScopedAdmin):
 class PurchaseLineInline(admin.TabularInline):
     model = PurchaseLine
     extra = 0
-    readonly_fields = ("product", "quantity", "unit_cost", "created_at", "updated_at")
+    readonly_fields = ("product", "quantity", "received_quantity", "unit_cost", "created_at", "updated_at")
     can_delete = False
 
     def has_add_permission(self, request, obj=None):
@@ -85,7 +114,7 @@ class PurchaseLineInline(admin.TabularInline):
 
 @admin.register(PurchaseOrder)
 class PurchaseOrderAdmin(TenantScopedAdmin):
-    list_display = ("number", "supplier", "warehouse", "status", "expected_at", "received_at", "company")
+    list_display = ("number", "supplier", "warehouse", "status", "expected_at", "due_date", "received_at", "company")
     list_filter = ("status", "company", "warehouse", "supplier")
     search_fields = ("number", "supplier__name", "notes")
     readonly_fields = [field.name for field in PurchaseOrder._meta.fields]
@@ -101,7 +130,7 @@ class PurchaseOrderAdmin(TenantScopedAdmin):
 class TransferLineInline(admin.TabularInline):
     model = TransferLine
     extra = 0
-    readonly_fields = ("product", "quantity", "unit_cost", "created_at", "updated_at")
+    readonly_fields = ("product", "quantity", "received_quantity", "unit_cost", "created_at", "updated_at")
     can_delete = False
 
     def has_add_permission(self, request, obj=None):
@@ -110,11 +139,26 @@ class TransferLineInline(admin.TabularInline):
 
 @admin.register(Transfer)
 class TransferAdmin(TenantScopedAdmin):
-    list_display = ("number", "from_warehouse", "to_warehouse", "status", "dispatched_at", "completed_at", "company")
+    list_display = ("number", "from_warehouse", "to_warehouse", "status", "requested_at", "approved_at", "completed_at", "company")
     list_filter = ("status", "company", "from_warehouse", "to_warehouse")
     search_fields = ("number", "notes")
     readonly_fields = [field.name for field in Transfer._meta.fields]
     inlines = [TransferLineInline]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(SupplierPayment)
+class SupplierPaymentAdmin(TenantScopedAdmin):
+    list_display = ("paid_at", "purchase", "amount", "method", "reference", "company")
+    list_filter = ("method", "company")
+    search_fields = ("purchase__number", "reference")
+    date_hierarchy = "paid_at"
+    readonly_fields = [field.name for field in SupplierPayment._meta.fields]
 
     def has_add_permission(self, request):
         return False

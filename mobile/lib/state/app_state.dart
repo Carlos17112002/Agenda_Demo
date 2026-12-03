@@ -33,6 +33,11 @@ class AppState extends ChangeNotifier {
   Bootstrap? bootstrap;
   List<Map<String, dynamic>> companies = [];
   List<NotificationRecord> notifications = [];
+  List<SupplierRecord> suppliers = [];
+  List<PurchaseRecord> purchases = [];
+  List<TransferRecord> transfers = [];
+  bool purchasingBusy = false;
+  String? purchasingError;
   List<OutboxItem> outboxItems = [];
   int unreadCount = 0;
   bool busy = false;
@@ -73,6 +78,15 @@ class AppState extends ChangeNotifier {
           .where((product) => product.active)
           .toList();
 
+  List<ProductVariantRecord> get productVariants =>
+      cached('product_variants')
+          .map(ProductVariantRecord.new)
+          .where((variant) => variant.active)
+          .toList();
+
+  List<ProductVariantRecord> variantsFor(String productId) =>
+      productVariants.where((variant) => variant.productId == productId).toList();
+
   List<WarehouseRecord> get warehouses =>
       cached('warehouses')
           .map(WarehouseRecord.new)
@@ -112,6 +126,35 @@ class AppState extends ChangeNotifier {
           0,
           (sum, row) => sum + (double.tryParse('${row['quantity']}') ?? 0),
         );
+  }
+
+  List<BatchRecord> get batches =>
+      cached('batches').map(BatchRecord.new).toList();
+
+  List<SerialRecord> get serials =>
+      cached('serials').map(SerialRecord.new).toList();
+
+  List<BatchRecord> batchesExpiring(int days) {
+    final limit = DateTime.now().add(Duration(days: days));
+    return batches
+        .where(
+          (batch) =>
+              !batch.isExpired &&
+              batch.expiresOn != null &&
+              !batch.expiresOn!.isAfter(limit),
+        )
+        .toList();
+  }
+
+  List<BatchRecord> get batchesExpired =>
+      batches.where((batch) => batch.isExpired).toList();
+
+  Future<List<SerialRecord>> searchSerials(String q) async {
+    final rows = await api.getList(
+      '/api/v1/inventory/serials/',
+      query: {'q': q},
+    );
+    return rows.map(SerialRecord.new).toList();
   }
 
   Future<void> bootstrapApp() async {
@@ -474,8 +517,17 @@ class AppState extends ChangeNotifier {
   Future<void> _setCompanyScope(String? companyId) async {
     activeCompanyId = companyId;
     outbox.companyId = companyId;
+    _resetPurchasingState();
     if (companyId == null) api.tenantContextId = null;
     await _loadCachedData();
+  }
+
+  void _resetPurchasingState() {
+    suppliers = [];
+    purchases = [];
+    transfers = [];
+    purchasingBusy = false;
+    purchasingError = null;
   }
 
   static String _bootstrapKey(String companyId) => 'bootstrap:$companyId';
@@ -620,6 +672,8 @@ class AppState extends ChangeNotifier {
         'products',
         'warehouses',
         'stock',
+        'batches',
+        'serials',
         'branches',
       ]) {
         final snapshot = await store.readCache(resource, companyId: companyId);
@@ -765,6 +819,7 @@ class AppState extends ChangeNotifier {
       ..tenantContextId = null;
     bootstrap = null;
     notifications = [];
+    _resetPurchasingState();
     unreadCount = 0;
     outboxItems = [];
     _cache.clear();
@@ -787,6 +842,129 @@ class AppState extends ChangeNotifier {
   void _stopBusy() {
     busy = false;
     notifyListeners();
+  }
+
+  Future<void> loadPurchasingData() async {
+    purchasingBusy = true;
+    purchasingError = null;
+    notifyListeners();
+    try {
+      final purchaseRows = await api.getList(
+        '/api/v1/purchases/',
+        query: const {'page_size': '100'},
+      );
+      final transferRows = await api.getList(
+        '/api/v1/inventory/transfers/',
+        query: const {'page_size': '100'},
+      );
+      final supplierRows = await api.getList(
+        '/api/v1/inventory/suppliers/',
+        query: const {'page_size': '100'},
+      );
+      purchases = purchaseRows.map(PurchaseRecord.new).toList();
+      transfers = transferRows.map(TransferRecord.new).toList();
+      suppliers = supplierRows
+          .map(SupplierRecord.new)
+          .where((supplier) => '${supplier.raw['active'] ?? true}' != 'false')
+          .toList();
+    } catch (error) {
+      purchasingError = '$error';
+    } finally {
+      purchasingBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> createPurchase({
+    required String supplierId,
+    required String warehouseId,
+    String? dueDate,
+    String notes = '',
+    required List<Map<String, dynamic>> lines,
+  }) async {
+    await api.postMap('/api/v1/purchases/', body: {
+      'supplier': supplierId,
+      'warehouse': warehouseId,
+      if (dueDate != null && dueDate.isNotEmpty) 'due_date': dueDate,
+      'notes': notes,
+      'lines': lines,
+    });
+    await loadPurchasingData();
+  }
+
+  Future<void> submitPurchase(String id) async {
+    await api.postMap('/api/v1/purchases/$id/submit/');
+    await loadPurchasingData();
+  }
+
+  Future<void> receivePurchase(
+    String id,
+    List<Map<String, dynamic>> lines,
+  ) async {
+    await api.postMap('/api/v1/purchases/$id/receive/', body: {
+      'lines': lines,
+    });
+    await loadPurchasingData();
+  }
+
+  Future<void> payPurchase(
+    String id, {
+    required String amount,
+    required String method,
+    String reference = '',
+  }) async {
+    await api.postMap('/api/v1/purchases/$id/payments/', body: {
+      'amount': amount,
+      'method': method,
+      'reference': reference,
+    });
+    await loadPurchasingData();
+  }
+
+  Future<void> cancelPurchase(String id, String reason) async {
+    await api.postMap('/api/v1/purchases/$id/cancel/', body: {
+      'reason': reason,
+    });
+    await loadPurchasingData();
+  }
+
+  Future<void> createTransfer({
+    required String fromWarehouseId,
+    required String toWarehouseId,
+    String notes = '',
+    required List<Map<String, dynamic>> lines,
+  }) async {
+    await api.postMap('/api/v1/inventory/transfers/', body: {
+      'from_warehouse': fromWarehouseId,
+      'to_warehouse': toWarehouseId,
+      'notes': notes,
+      'lines': lines,
+    });
+    await loadPurchasingData();
+  }
+
+  Future<void> transferAction(String id, String action) async {
+    await api.postMap('/api/v1/inventory/transfers/$id/$action/');
+    await loadPurchasingData();
+  }
+
+  Future<void> receiveTransfer(
+    String id, {
+    List<Map<String, dynamic>> lines = const [],
+    String reason = '',
+  }) async {
+    await api.postMap('/api/v1/inventory/transfers/$id/receive/', body: {
+      if (lines.isNotEmpty) 'lines': lines,
+      if (reason.isNotEmpty) 'reason': reason,
+    });
+    await loadPurchasingData();
+  }
+
+  Future<void> cancelTransfer(String id, String reason) async {
+    await api.postMap('/api/v1/inventory/transfers/$id/cancel/', body: {
+      'reason': reason,
+    });
+    await loadPurchasingData();
   }
 }
 

@@ -1,8 +1,12 @@
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from django.db.models import F, Q
+from django.db.models import DecimalField, F, OuterRef, Q, Subquery, Sum, UUIDField, Value
+from django.db.models.functions import Coalesce
 from django.http import FileResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import permissions, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -18,20 +22,24 @@ from apps.tenancy.permissions import HasTenantContext, HasTenantPermission
 
 from .files import COMPANY_STORAGE_LIMIT_BYTES, sanitize_filename, storage_usage
 from .models import (
-    Category, Document, InventoryMovement, Product, PurchaseOrder, StockBalance, Stocktake,
-    Supplier, Transfer, Warehouse,
+    Category, Document, InventoryMovement, Product, ProductVariant, PurchaseLine, PurchaseOrder,
+    StockBalance, StockBatch, StockSerial, Stocktake, Supplier, SupplierPayment, Transfer,
+    TransferLine, Warehouse,
 )
 from .serializers import (
     AssetPhotoSerializer, CancelSerializer, CategorySerializer, DocumentSerializer,
     DocumentUploadSerializer, InventoryMovementSerializer, ManualMovementSerializer,
-    ProductSerializer, PurchaseOrderSerializer, PurchaseOrderWriteSerializer,
-    StockBalanceSerializer, StocktakeSerializer, StocktakeWriteSerializer, SupplierSerializer,
-    TransferSerializer, TransferWriteSerializer, WarehouseSerializer,
+    ProductSerializer, ProductVariantSerializer, PurchaseOrderSerializer,
+    PurchaseOrderWriteSerializer, PurchaseReceiveSerializer, StockBalanceSerializer,
+    StockBatchSerializer, StockSerialSerializer, StocktakeSerializer, StocktakeWriteSerializer,
+    SupplierPaymentInputSerializer, SupplierPaymentSerializer, SupplierSerializer,
+    TransferReceiveSerializer, TransferSerializer, TransferWriteSerializer, WarehouseSerializer,
 )
 from .services import (
-    cancel_purchase_order, cancel_stocktake, cancel_transfer, complete_stocktake,
-    complete_transfer, create_manual_movement, create_purchase_order, create_stocktake,
-    create_transfer, dispatch_transfer, receive_purchase_order, submit_purchase_order,
+    approve_transfer, cancel_purchase_order, cancel_stocktake, cancel_transfer,
+    complete_stocktake, create_manual_movement, create_purchase_order,
+    create_stocktake, create_transfer, dispatch_transfer, receive_purchase_order,
+    receive_transfer, record_supplier_payment, request_transfer, submit_purchase_order,
     update_purchase_order,
 )
 from .storage import private_storage
@@ -174,14 +182,92 @@ class ProductViewSet(TenantModelViewSet):
     serializer_class = ProductSerializer
     audit_name = "product"
     soft_delete = True
-    permission_map = {**INVENTORY_READ, **INVENTORY_WRITE, "photo": "inventory.write"}
+    permission_map = {
+        **INVENTORY_READ, **INVENTORY_WRITE,
+        "photo": "inventory.write", "variants": "inventory.write",
+        "variant_detail": "inventory.write", "batches": "inventory.write",
+        "serials": "inventory.write",
+    }
     search_fields = ["sku", "name", "barcode", "description"]
     ordering_fields = ["name", "sku", "price", "cost", "created_at"]
 
     def get_required_tenant_permission(self):
-        if self.action == "photo" and self.request.method == "GET":
+        if self.action in {"photo", "variants", "batches", "serials"} and self.request.method == "GET":
             return "inventory.read"
         return super().get_required_tenant_permission()
+
+    @action(detail=True, methods=["get", "post"], url_path="variants")
+    def variants(self, request, pk=None):
+        product = self.get_object()
+        tenant = self.get_tenant()
+        if request.method == "GET":
+            queryset = ProductVariant.objects.filter(
+                company=tenant, product=product,
+            ).order_by("name")
+            return Response(ProductVariantSerializer(queryset, many=True).data)
+
+        serializer = ProductVariantSerializer(
+            data=request.data, context={**self.get_serializer_context(), "product": product},
+        )
+        serializer.is_valid(raise_exception=True)
+        variant = serializer.save(company=tenant, product=product)
+        record_event(
+            company=tenant, actor=request.user, action="inventory.variant.created",
+            instance=variant, metadata={"sku": variant.sku},
+        )
+        return Response(
+            ProductVariantSerializer(variant).data, status=status.HTTP_201_CREATED,
+        )
+
+    @action(
+        detail=True, methods=["patch", "delete"],
+        url_path=r"variants/(?P<variant_id>[^/.]+)",
+    )
+    def variant_detail(self, request, pk=None, variant_id=None):
+        product = self.get_object()
+        tenant = self.get_tenant()
+        variant = get_object_or_404(
+            ProductVariant, company=tenant, product=product, pk=variant_id,
+        )
+        if request.method == "DELETE":
+            variant.active = False
+            variant.save(update_fields=["active", "updated_at"])
+            record_event(
+                company=tenant, actor=request.user, action="inventory.variant.deactivated",
+                instance=variant, metadata={"sku": variant.sku},
+            )
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
+        serializer = ProductVariantSerializer(
+            variant, data=request.data, partial=True,
+            context={**self.get_serializer_context(), "product": product},
+        )
+        serializer.is_valid(raise_exception=True)
+        variant = serializer.save()
+        record_event(
+            company=tenant, actor=request.user, action="inventory.variant.updated",
+            instance=variant, metadata={"sku": variant.sku},
+        )
+        return Response(ProductVariantSerializer(variant).data)
+
+    @action(detail=True, methods=["get"])
+    def batches(self, request, pk=None):
+        product = self.get_object()
+        queryset = StockBatch.objects.filter(
+            company=self.get_tenant(), product=product,
+        ).select_related("warehouse", "variant").order_by("expires_on", "lot_code")
+        warehouse_id = request.query_params.get("warehouse")
+        if warehouse_id:
+            queryset = queryset.filter(warehouse_id=warehouse_id)
+        return Response(StockBatchSerializer(queryset, many=True).data)
+
+    @action(detail=True, methods=["get"])
+    def serials(self, request, pk=None):
+        product = self.get_object()
+        queryset = StockSerial.objects.filter(
+            company=self.get_tenant(), product=product,
+        ).select_related("warehouse", "variant", "batch", "sale_line__sale").order_by("serial")
+        return Response(StockSerialSerializer(queryset, many=True).data)
 
     @action(
         detail=True, methods=["get", "post", "delete"], url_path="photo",
@@ -252,7 +338,8 @@ class ProductViewSet(TenantModelViewSet):
 
     def queryset_for_tenant(self, tenant):
         queryset = (Product.objects.filter(company=tenant)
-                    .select_related("category", "branch", "assigned_worker", "supplier"))
+                    .select_related("category", "branch", "assigned_worker", "supplier")
+                    .prefetch_related("variants"))
         category = self.request.query_params.get("category")
         if category:
             queryset = queryset.filter(category_id=category)
@@ -271,6 +358,30 @@ class ProductViewSet(TenantModelViewSet):
         branch = self.request.query_params.get("branch")
         if branch:
             queryset = queryset.filter(branch_id=branch)
+        brand = self.request.query_params.get("brand")
+        if brand:
+            queryset = queryset.filter(brand__icontains=brand)
+        for flag in ("track_batches", "track_serials"):
+            value = self.request.query_params.get(flag)
+            if value in {"true", "false"}:
+                queryset = queryset.filter(**{flag: value == "true"})
+        has_variants = self.request.query_params.get("has_variants")
+        if has_variants == "true":
+            queryset = queryset.filter(variants__isnull=False).distinct()
+        elif has_variants == "false":
+            queryset = queryset.filter(variants__isnull=True)
+        if self.request.query_params.get("low_stock") in {"true", "1"}:
+            threshold = Coalesce(
+                F("min_stock"), F("reorder_point"),
+                output_field=DecimalField(max_digits=14, decimal_places=3),
+            )
+            queryset = queryset.filter(balances__isnull=False).annotate(
+                stock_total=Coalesce(
+                    Sum("balances__quantity"), Value(Decimal("0")),
+                    output_field=DecimalField(max_digits=14, decimal_places=3),
+                ),
+                alert_threshold=threshold,
+            ).filter(stock_total__lte=F("alert_threshold"), alert_threshold__gt=0).order_by("name")
         return _active(self, queryset)
 
 
@@ -314,7 +425,23 @@ class StockBalanceViewSet(TenantModelViewSet):
 
     def queryset_for_tenant(self, tenant):
         queryset = (StockBalance.objects.filter(company=tenant)
-                    .select_related("warehouse", "product"))
+                    .select_related("warehouse", "product", "variant"))
+        null_variant = Value("00000000-0000-0000-0000-000000000000", output_field=UUIDField())
+        in_transit = Subquery(
+            TransferLine.objects.filter(
+                transfer__company=OuterRef("company"),
+                transfer__status=Transfer.Status.DISPATCHED,
+                transfer__from_warehouse=OuterRef("warehouse"),
+                product=OuterRef("product"),
+            ).annotate(
+                variant_key=Coalesce("variant_id", null_variant),
+            ).filter(
+                variant_key=Coalesce(OuterRef("variant_id"), null_variant),
+            ).values("transfer__from_warehouse")
+            .annotate(total=Sum("quantity")).values("total"),
+            output_field=DecimalField(max_digits=14, decimal_places=3),
+        )
+        queryset = queryset.annotate(in_transit=Coalesce(in_transit, Decimal("0")))
         warehouse = self.request.query_params.get("warehouse")
         if warehouse:
             queryset = queryset.filter(warehouse_id=warehouse)
@@ -322,7 +449,14 @@ class StockBalanceViewSet(TenantModelViewSet):
         if product:
             queryset = queryset.filter(product_id=product)
         if self.request.query_params.get("below_reorder") in {"true", "1"}:
-            queryset = queryset.filter(quantity__lte=F("product__reorder_point"))
+            queryset = queryset.filter(
+                Q(product__min_stock__isnull=False, quantity__lte=F("product__min_stock"))
+                | Q(
+                    product__min_stock__isnull=True,
+                    product__reorder_point__gt=0,
+                    quantity__lte=F("product__reorder_point"),
+                )
+            )
         if self.request.query_params.get("positive") in {"true", "1"}:
             queryset = queryset.filter(quantity__gt=0)
         return queryset
@@ -353,6 +487,72 @@ class StockBalanceViewSet(TenantModelViewSet):
             "total_quantity": f"{total_quantity:.3f}",
             "total_value": f"{total_value:.2f}",
         })
+
+
+class StockBatchViewSet(TenantModelViewSet):
+    serializer_class = StockBatchSerializer
+    http_method_names = ["get", "head", "options"]
+    permission_map = {
+        "list": "inventory.read", "retrieve": "inventory.read",
+        "create": "inventory.read", "update": "inventory.read",
+        "partial_update": "inventory.read", "destroy": "inventory.read",
+    }
+
+    def queryset_for_tenant(self, tenant):
+        return StockBatch.objects.filter(company=tenant).select_related(
+            "warehouse", "product", "variant",
+        )
+
+    def filter_queryset(self, queryset):
+        query = self.request.query_params
+        if query.get("product"):
+            queryset = queryset.filter(product_id=query["product"])
+        if query.get("warehouse"):
+            queryset = queryset.filter(warehouse_id=query["warehouse"])
+        if query.get("q"):
+            queryset = queryset.filter(lot_code__icontains=query["q"])
+        if query.get("expired") == "true":
+            queryset = queryset.filter(expires_on__lt=timezone.localdate())
+        if query.get("expiring"):
+            try:
+                days = max(int(query["expiring"]), 0)
+            except ValueError:
+                days = 30
+            today = timezone.localdate()
+            queryset = queryset.filter(
+                expires_on__gte=today, expires_on__lte=today + timedelta(days=days),
+            )
+        if query.get("positive") == "true":
+            queryset = queryset.filter(quantity__gt=0)
+        return queryset.order_by("expires_on", "lot_code")
+
+
+class StockSerialViewSet(TenantModelViewSet):
+    serializer_class = StockSerialSerializer
+    http_method_names = ["get", "head", "options"]
+    permission_map = {
+        "list": "inventory.read", "retrieve": "inventory.read",
+        "create": "inventory.read", "update": "inventory.read",
+        "partial_update": "inventory.read", "destroy": "inventory.read",
+    }
+
+    def queryset_for_tenant(self, tenant):
+        return StockSerial.objects.filter(company=tenant).select_related(
+            "warehouse", "product", "variant", "batch", "sale_line__sale",
+        )
+
+    def filter_queryset(self, queryset):
+        query = self.request.query_params
+        if query.get("status"):
+            queryset = queryset.filter(status=query["status"])
+        if query.get("warehouse"):
+            queryset = queryset.filter(warehouse_id=query["warehouse"])
+        if query.get("product"):
+            queryset = queryset.filter(product_id=query["product"])
+        queryset = queryset.order_by("serial")
+        if query.get("q"):
+            queryset = queryset.filter(serial__icontains=query["q"])[:50]
+        return queryset
 
 
 class InventoryMovementViewSet(TenantModelViewSet):
@@ -404,7 +604,8 @@ class PurchaseOrderViewSet(TenantModelViewSet):
     http_method_names = ["get", "post", "patch", "head", "options"]
     permission_map = {
         **PURCHASE_READ, **PURCHASE_WRITE,
-        "submit": "purchases.write", "receive": "purchases.write", "cancel": "purchases.write",
+        "submit": "purchases.write", "receive": "purchases.write",
+        "payments": "purchases.write", "cancel": "purchases.write",
     }
     search_fields = ["number", "supplier__name", "notes"]
     ordering_fields = ["created_at", "expected_at", "ordered_at", "status", "number"]
@@ -417,7 +618,7 @@ class PurchaseOrderViewSet(TenantModelViewSet):
     def queryset_for_tenant(self, tenant):
         queryset = (PurchaseOrder.objects.filter(company=tenant)
                     .select_related("supplier", "warehouse", "created_by")
-                    .prefetch_related("lines__product"))
+                    .prefetch_related("lines__product", "payments"))
         params = self.request.query_params
         if params.get("status") in PurchaseOrder.Status.values:
             queryset = queryset.filter(status=params["status"])
@@ -425,6 +626,27 @@ class PurchaseOrderViewSet(TenantModelViewSet):
             queryset = queryset.filter(supplier_id=params["supplier"])
         if params.get("warehouse"):
             queryset = queryset.filter(warehouse_id=params["warehouse"])
+        payment_status = params.get("payment_status")
+        if payment_status in PurchaseOrder.PaymentStatus.values:
+            paid_total = Coalesce(Subquery(
+                SupplierPayment.objects.filter(purchase=OuterRef("pk"))
+                .values("purchase").annotate(total=Sum("amount")).values("total"),
+                output_field=DecimalField(max_digits=18, decimal_places=2),
+            ), Decimal("0"))
+            lines_total = Coalesce(Subquery(
+                PurchaseLine.objects.filter(purchase=OuterRef("pk"))
+                .values("purchase")
+                .annotate(total=Sum(F("quantity") * F("unit_cost")))
+                .values("total"),
+                output_field=DecimalField(max_digits=18, decimal_places=4),
+            ), Decimal("0"))
+            queryset = queryset.annotate(paid_total=paid_total, lines_total=lines_total)
+            if payment_status == PurchaseOrder.PaymentStatus.PAID:
+                queryset = queryset.filter(paid_total__gte=F("lines_total"))
+            elif payment_status == PurchaseOrder.PaymentStatus.PARTIAL:
+                queryset = queryset.filter(paid_total__gt=0, paid_total__lt=F("lines_total"))
+            else:
+                queryset = queryset.filter(paid_total__lte=0)
         return queryset
 
     def create(self, request, *args, **kwargs):
@@ -454,8 +676,27 @@ class PurchaseOrderViewSet(TenantModelViewSet):
 
     @action(detail=True, methods=["post"])
     def receive(self, request, pk=None):
-        order = receive_purchase_order(order=self.get_object(), actor=request.user)
+        serializer = PurchaseReceiveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        order = receive_purchase_order(
+            order=self.get_object(), actor=request.user,
+            receipt_lines=serializer.validated_data.get("lines") or [],
+            note=serializer.validated_data.get("note", ""),
+            serials_by_line=request.data.get("serials") or {},
+        )
         return Response(PurchaseOrderSerializer(order, context=self.get_serializer_context()).data)
+
+    @action(detail=True, methods=["post"])
+    def payments(self, request, pk=None):
+        order = self.get_object()
+        serializer = SupplierPaymentInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payment = record_supplier_payment(
+            purchase=order, actor=request.user, **serializer.validated_data,
+        )
+        return Response(
+            SupplierPaymentSerializer(payment).data, status=status.HTTP_201_CREATED,
+        )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -471,7 +712,9 @@ class TransferViewSet(TenantModelViewSet):
     http_method_names = ["get", "post", "head", "options"]
     permission_map = {
         **INVENTORY_READ, "create": "inventory.write",
-        "ship": "inventory.write", "complete": "inventory.write", "cancel": "inventory.write",
+        "request": "inventory.write", "approve": "inventory.write",
+        "ship": "inventory.write", "receive": "inventory.write",
+        "cancel": "inventory.write",
         "update": "inventory.write", "partial_update": "inventory.write", "destroy": "inventory.write",
     }
     search_fields = ["number", "notes"]
@@ -507,14 +750,31 @@ class TransferViewSet(TenantModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
+    @action(detail=True, methods=["post"])
+    def request(self, request, pk=None):
+        transfer = request_transfer(transfer=self.get_object(), actor=request.user)
+        return Response(TransferSerializer(transfer, context=self.get_serializer_context()).data)
+
+    @action(detail=True, methods=["post"])
+    def approve(self, request, pk=None):
+        transfer = approve_transfer(transfer=self.get_object(), actor=request.user)
+        return Response(TransferSerializer(transfer, context=self.get_serializer_context()).data)
+
     @action(detail=True, methods=["post"], url_path="dispatch")
     def ship(self, request, pk=None):
         transfer = dispatch_transfer(transfer=self.get_object(), actor=request.user)
         return Response(TransferSerializer(transfer, context=self.get_serializer_context()).data)
 
     @action(detail=True, methods=["post"])
-    def complete(self, request, pk=None):
-        transfer = complete_transfer(transfer=self.get_object(), actor=request.user)
+    def receive(self, request, pk=None):
+        serializer = TransferReceiveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        transfer = receive_transfer(
+            transfer=self.get_object(), actor=request.user,
+            received_lines={item["line"].id: item
+                            for item in serializer.validated_data.get("lines") or []},
+            reason=serializer.validated_data.get("reason", ""),
+        )
         return Response(TransferSerializer(transfer, context=self.get_serializer_context()).data)
 
     @action(detail=True, methods=["post"])

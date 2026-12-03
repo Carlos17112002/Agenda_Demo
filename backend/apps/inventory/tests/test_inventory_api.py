@@ -180,6 +180,38 @@ class PurchaseOrderTests(InventoryScenarioMixin, APITestCase):
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
         self.assertTrue(AuditEvent.objects.filter(action="purchase_order.received").exists())
 
+    def test_el_vencimiento_se_guarda_al_crear_y_al_editar(self):
+        response = self._create(due_date="2026-12-15")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(response.data["due_date"], "2026-12-15")
+
+        response = self.client.patch(
+            f"/api/v1/purchases/{response.data['id']}/", {"due_date": "2026-12-20"}, format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data["due_date"], "2026-12-20")
+
+    def test_las_lineas_de_compra_exponen_trazabilidad(self):
+        serialized = Product.objects.create(
+            company=self.company, sku="SKU-3", name="Secador", track_serials=True,
+        )
+        batched = Product.objects.create(
+            company=self.company, sku="SKU-4", name="Serum", track_batches=True,
+        )
+        response = self._create(lines=[
+            {"product": str(serialized.id), "quantity": "2", "unit_cost": "1000"},
+            {"product": str(batched.id), "quantity": "3", "unit_cost": "500",
+             "lot_code": "LOTE-1", "expires_on": "2027-01-31"},
+        ])
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+
+        lines = {line["product_sku"]: line for line in response.data["lines"]}
+        self.assertTrue(lines["SKU-3"]["track_serials"])
+        self.assertFalse(lines["SKU-3"]["track_batches"])
+        self.assertTrue(lines["SKU-4"]["track_batches"])
+        self.assertFalse(lines["SKU-4"]["track_serials"])
+        self.assertEqual(lines["SKU-4"]["lot_code"], "LOTE-1")
+
     def test_purchase_cancel_draft_and_edit_only_draft(self):
         response = self._create()
         order_id = response.data["id"]
@@ -258,21 +290,24 @@ class TransferTests(InventoryScenarioMixin, APITestCase):
         self.assertEqual(response.data["status"], "draft")
         transfer_id = response.data["id"]
 
+        response = self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/request/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/approve/")
         response = self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/dispatch/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["status"], "in_transit")
+        self.assertEqual(response.data["status"], "dispatched")
         self.assertEqual(response.data["lines"][0]["unit_cost"], "1000.0000")
         stock = self.client.get("/api/v1/inventory/stock/", {"warehouse": str(self.warehouse.id)})
         self.assertEqual(stock.data["results"][0]["quantity"], "6.000")
 
-        response = self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/complete/")
+        response = self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/receive/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["status"], "completed")
+        self.assertEqual(response.data["status"], "received")
         stock = self.client.get("/api/v1/inventory/stock/", {"warehouse": str(self.warehouse2.id)})
         self.assertEqual(stock.data["results"][0]["quantity"], "4.000")
         self.assertEqual(stock.data["results"][0]["average_cost"], "1000.0000")
 
-        response = self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/complete/")
+        response = self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/receive/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         stock = self.client.get("/api/v1/inventory/stock/", {"warehouse": str(self.warehouse2.id)})
         self.assertEqual(stock.data["results"][0]["quantity"], "4.000")
@@ -282,15 +317,17 @@ class TransferTests(InventoryScenarioMixin, APITestCase):
         self.assertEqual(valuation.data["total_value"], "10000.00")
         response = self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/cancel/")
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
-        self.assertTrue(AuditEvent.objects.filter(action="transfer.completed").exists())
+        self.assertTrue(AuditEvent.objects.filter(action="transfer.received").exists())
 
     def test_transfer_insufficient_stock_and_cancel_in_transit(self):
         response = self._create(lines=[{"product": str(self.product.id), "quantity": "100"}])
         transfer_id = response.data["id"]
+        self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/request/")
+        self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/approve/")
         response = self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/dispatch/")
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
         self.assertEqual(
-            self.client.get(f"/api/v1/inventory/transfers/{transfer_id}/").data["status"], "draft",
+            self.client.get(f"/api/v1/inventory/transfers/{transfer_id}/").data["status"], "approved",
         )
         stock = self.client.get("/api/v1/inventory/stock/", {"warehouse": str(self.warehouse.id)})
         self.assertEqual(stock.data["results"][0]["quantity"], "10.000")
@@ -298,6 +335,8 @@ class TransferTests(InventoryScenarioMixin, APITestCase):
 
         response = self._create(lines=[{"product": str(self.product.id), "quantity": "3"}])
         transfer_id = response.data["id"]
+        self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/request/")
+        self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/approve/")
         self.client.post(f"/api/v1/inventory/transfers/{transfer_id}/dispatch/")
         stock = self.client.get("/api/v1/inventory/stock/", {"warehouse": str(self.warehouse.id)})
         self.assertEqual(stock.data["results"][0]["quantity"], "7.000")

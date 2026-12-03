@@ -1,9 +1,11 @@
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 from apps.tenancy.models import Branch, TenantScopedModel
 
@@ -74,6 +76,12 @@ class Product(TenantScopedModel):
     cost = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0"))
     price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
     reorder_point = models.DecimalField(max_digits=14, decimal_places=3, default=Decimal("0"))
+    brand = models.CharField(max_length=120, blank=True)
+    tax_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("19.00"))
+    min_stock = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    max_stock = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    track_batches = models.BooleanField(default=False)
+    track_serials = models.BooleanField(default=False)
     barcode = models.CharField(max_length=64, blank=True)
     active = models.BooleanField(default=True)
     kind = models.CharField(max_length=8, choices=Kind.choices, default=Kind.STOCK)
@@ -119,6 +127,42 @@ class Product(TenantScopedModel):
 
     def __str__(self):
         return f"{self.sku} · {self.name}"
+
+    @property
+    def stock_alert_threshold(self):
+        return self.min_stock if self.min_stock is not None else self.reorder_point
+
+
+class ProductVariant(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="variants")
+    name = models.CharField(max_length=120)
+    attributes = models.JSONField(default=dict, blank=True)
+    sku = models.CharField(max_length=64)
+    barcode = models.CharField(max_length=64, blank=True)
+    price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    cost = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+        indexes = [models.Index(fields=["company", "product", "active"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "sku"], name="unique_variant_sku_per_company",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.product.sku} · {self.name}"
+
+    @property
+    def effective_price(self):
+        return self.price if self.price is not None else self.product.price
+
+    @property
+    def effective_cost(self):
+        return self.cost if self.cost is not None else self.product.cost
 
 
 class Document(TenantScopedModel):
@@ -202,6 +246,9 @@ class StockBalance(TenantScopedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="balances")
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="balances")
+    variant = models.ForeignKey(
+        ProductVariant, null=True, blank=True, on_delete=models.PROTECT, related_name="balances",
+    )
     quantity = models.DecimalField(max_digits=14, decimal_places=3, default=Decimal("0"))
     average_cost = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0"))
 
@@ -212,7 +259,14 @@ class StockBalance(TenantScopedModel):
             models.Index(fields=["company", "product"]),
         ]
         constraints = [
-            models.UniqueConstraint(fields=["warehouse", "product"], name="unique_stock_per_warehouse_product"),
+            models.UniqueConstraint(
+                fields=["warehouse", "product"], condition=models.Q(variant__isnull=True),
+                name="unique_stock_per_warehouse_product_no_variant",
+            ),
+            models.UniqueConstraint(
+                fields=["warehouse", "product", "variant"], condition=models.Q(variant__isnull=False),
+                name="unique_stock_per_warehouse_product_variant",
+            ),
             models.CheckConstraint(condition=models.Q(quantity__gte=0), name="stock_quantity_not_negative"),
             models.CheckConstraint(condition=models.Q(average_cost__gte=0), name="stock_cost_not_negative"),
         ]
@@ -223,6 +277,99 @@ class StockBalance(TenantScopedModel):
     @property
     def value(self):
         return self.quantity * self.average_cost
+
+
+class StockBatch(TenantScopedModel):
+    """Warehouse-level lot with its own quantity and expiry date."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="batches")
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="batches")
+    variant = models.ForeignKey(
+        ProductVariant, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="batches",
+    )
+    lot_code = models.CharField(max_length=64)
+    expires_on = models.DateField(null=True, blank=True)
+    quantity = models.DecimalField(max_digits=14, decimal_places=3, default=Decimal("0"))
+    unit_cost = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0"))
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["expires_on", "created_at"]
+        indexes = [
+            models.Index(fields=["company", "warehouse", "product"]),
+            models.Index(fields=["company", "expires_on"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["warehouse", "product", "lot_code"], condition=models.Q(variant__isnull=True),
+                name="unique_batch_lot_no_variant",
+            ),
+            models.UniqueConstraint(
+                fields=["warehouse", "product", "variant", "lot_code"],
+                condition=models.Q(variant__isnull=False),
+                name="unique_batch_lot_with_variant",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(quantity__gte=0), name="batch_quantity_not_negative",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.lot_code} · {self.product}"
+
+    @property
+    def expiry_status(self):
+        if not self.expires_on:
+            return "ok"
+        today = timezone.localdate()
+        if self.expires_on < today:
+            return "expired"
+        if self.expires_on <= today + timedelta(days=30):
+            return "expiring"
+        return "ok"
+
+
+class StockSerial(TenantScopedModel):
+    """Individual serialized unit tracked through its commercial life."""
+
+    class Status(models.TextChoices):
+        IN_STOCK = "in_stock", "En stock"
+        IN_TRANSIT = "in_transit", "En tránsito"
+        SOLD = "sold", "Vendida"
+        RETURNED = "returned", "Devuelta"
+        SCRAPPED = "scrapped", "Dada de baja"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="serials")
+    variant = models.ForeignKey(
+        ProductVariant, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="serials",
+    )
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="serials")
+    batch = models.ForeignKey(
+        StockBatch, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="serials",
+    )
+    serial = models.CharField(max_length=120)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.IN_STOCK)
+    sale_line = models.ForeignKey(
+        "sales.SaleLine", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="stock_serials",
+    )
+
+    class Meta:
+        ordering = ["serial"]
+        indexes = [models.Index(fields=["company", "product", "status"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "serial"], name="unique_serial_per_company",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.serial} · {self.product}"
 
 
 class InventoryMovement(TenantScopedModel):
@@ -237,6 +384,7 @@ class InventoryMovement(TenantScopedModel):
         STOCKTAKE = "stocktake", "Ajuste por conteo"
         SALE = "sale", "Salida por venta"
         SALE_CANCEL = "sale_cancel", "Ingreso por anulación de venta"
+        TRANSFER_LOSS = "transfer_loss", "Pérdida en traspaso"
 
     class Direction(models.TextChoices):
         IN = "in", "Entrada"
@@ -245,10 +393,21 @@ class InventoryMovement(TenantScopedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="movements")
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="movements")
+    variant = models.ForeignKey(
+        ProductVariant, null=True, blank=True, on_delete=models.PROTECT, related_name="movements",
+    )
     kind = models.CharField(max_length=24, choices=Kind.choices)
     direction = models.CharField(max_length=4, choices=Direction.choices)
     quantity = models.DecimalField(max_digits=14, decimal_places=3)
     unit_cost = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0"))
+    batch = models.ForeignKey(
+        StockBatch, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="movements",
+    )
+    serial = models.ForeignKey(
+        StockSerial, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="movements",
+    )
     balance_after = models.DecimalField(max_digits=14, decimal_places=3, default=Decimal("0"))
     reference_type = models.CharField(max_length=32, blank=True)
     reference_id = models.CharField(max_length=64, blank=True)
@@ -260,7 +419,7 @@ class InventoryMovement(TenantScopedModel):
     class Meta:
         ordering = ["-created_at"]
         indexes = [
-            models.Index(fields=["company", "warehouse", "product", "created_at"]),
+            models.Index(fields=["company", "warehouse", "product", "variant", "created_at"]),
             models.Index(fields=["company", "created_at"]),
         ]
         constraints = [
@@ -287,15 +446,22 @@ class PurchaseOrder(TenantScopedModel):
     class Status(models.TextChoices):
         DRAFT = "draft", "Borrador"
         ORDERED = "ordered", "Pedida"
+        PARTIALLY_RECEIVED = "partially_received", "Recibida parcialmente"
         RECEIVED = "received", "Recibida"
         CANCELED = "canceled", "Cancelada"
+
+    class PaymentStatus(models.TextChoices):
+        PENDING = "pending", "Pendiente"
+        PARTIAL = "partial", "Abonada"
+        PAID = "paid", "Pagada"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     number = models.CharField(max_length=32, default=default_purchase_number)
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="purchase_orders")
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="purchase_orders")
-    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.DRAFT)
     expected_at = models.DateTimeField(null=True, blank=True)
+    due_date = models.DateField(null=True, blank=True)
     ordered_at = models.DateTimeField(null=True, blank=True)
     received_at = models.DateTimeField(null=True, blank=True)
     canceled_at = models.DateTimeField(null=True, blank=True)
@@ -318,20 +484,58 @@ class PurchaseOrder(TenantScopedModel):
     def total(self):
         return sum((line.subtotal for line in self.lines.all()), Decimal("0"))
 
+    @property
+    def paid_amount(self):
+        return sum((payment.amount for payment in self.payments.all()), Decimal("0"))
+
+    @property
+    def balance_due(self):
+        return max(self.total - self.paid_amount, Decimal("0"))
+
+    @property
+    def payment_status(self):
+        if self.balance_due <= 0:
+            return self.PaymentStatus.PAID
+        if self.paid_amount > 0:
+            return self.PaymentStatus.PARTIAL
+        return self.PaymentStatus.PENDING
+
 
 class PurchaseLine(TenantScopedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     purchase = models.ForeignKey(PurchaseOrder, on_delete=models.CASCADE, related_name="lines")
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="purchase_lines")
+    variant = models.ForeignKey(
+        ProductVariant, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="purchase_lines",
+    )
     quantity = models.DecimalField(max_digits=14, decimal_places=3)
     unit_cost = models.DecimalField(max_digits=14, decimal_places=4)
+    lot_code = models.CharField(max_length=64, blank=True)
+    expires_on = models.DateField(null=True, blank=True)
+    received_quantity = models.DecimalField(max_digits=14, decimal_places=3, default=Decimal("0"))
 
     class Meta:
         ordering = ["created_at"]
         constraints = [
-            models.UniqueConstraint(fields=["purchase", "product"], name="unique_product_per_purchase"),
+            models.UniqueConstraint(
+                fields=["purchase", "product"], condition=models.Q(variant__isnull=True),
+                name="unique_product_without_variant_per_purchase",
+            ),
+            models.UniqueConstraint(
+                fields=["purchase", "variant"], condition=models.Q(variant__isnull=False),
+                name="unique_variant_per_purchase",
+            ),
             models.CheckConstraint(condition=models.Q(quantity__gt=0), name="purchase_quantity_positive"),
             models.CheckConstraint(condition=models.Q(unit_cost__gte=0), name="purchase_cost_not_negative"),
+            models.CheckConstraint(
+                condition=models.Q(received_quantity__gte=0),
+                name="purchase_received_not_negative",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(received_quantity__lte=models.F("quantity")),
+                name="purchase_received_within_quantity",
+            ),
         ]
 
     def __str__(self):
@@ -341,12 +545,64 @@ class PurchaseLine(TenantScopedModel):
     def subtotal(self):
         return self.quantity * self.unit_cost
 
+    @property
+    def pending_quantity(self):
+        return self.quantity - self.received_quantity
+
+
+class SupplierPayment(TenantScopedModel):
+    """Pago a proveedor: inmutable; se compensa con un pago negativo."""
+
+    class Method(models.TextChoices):
+        CASH = "cash", "Efectivo"
+        TRANSFER = "transfer", "Transferencia"
+        CARD = "card", "Tarjeta"
+        CHECK = "check", "Cheque"
+        OTHER = "other", "Otro"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    purchase = models.ForeignKey(PurchaseOrder, on_delete=models.CASCADE, related_name="payments")
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    method = models.CharField(max_length=16, choices=Method.choices, default=Method.TRANSFER)
+    paid_at = models.DateTimeField(default=timezone.now)
+    reference = models.CharField(max_length=120, blank=True)
+    actor = models.ForeignKey(
+        "identity.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="supplier_payments",
+    )
+
+    class Meta:
+        ordering = ["-paid_at", "-created_at"]
+        indexes = [models.Index(fields=["company", "purchase", "paid_at"])]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(amount=0), name="supplier_payment_amount_nonzero",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.purchase.number} · {self.amount}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError(
+                "Los pagos no se editan; registra un pago de compensación."
+            )
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(
+            "Los pagos no se eliminan; registra un pago de compensación."
+        )
+
 
 class Transfer(TenantScopedModel):
     class Status(models.TextChoices):
         DRAFT = "draft", "Borrador"
-        IN_TRANSIT = "in_transit", "En tránsito"
-        COMPLETED = "completed", "Completada"
+        REQUESTED = "requested", "Solicitada"
+        APPROVED = "approved", "Aprobada"
+        DISPATCHED = "dispatched", "Despachada"
+        RECEIVED = "received", "Recibida"
         CANCELED = "canceled", "Cancelada"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -357,7 +613,9 @@ class Transfer(TenantScopedModel):
     to_warehouse = models.ForeignKey(
         Warehouse, on_delete=models.PROTECT, related_name="transfers_in",
     )
-    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.DRAFT)
+    requested_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
     dispatched_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     canceled_at = models.DateTimeField(null=True, blank=True)
@@ -385,14 +643,35 @@ class TransferLine(TenantScopedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     transfer = models.ForeignKey(Transfer, on_delete=models.CASCADE, related_name="lines")
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="transfer_lines")
+    variant = models.ForeignKey(
+        ProductVariant, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="transfer_lines",
+    )
     quantity = models.DecimalField(max_digits=14, decimal_places=3)
     unit_cost = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0"))
+    serials = models.JSONField(default=list, blank=True)
+    received_quantity = models.DecimalField(max_digits=14, decimal_places=3, default=Decimal("0"))
 
     class Meta:
         ordering = ["created_at"]
         constraints = [
-            models.UniqueConstraint(fields=["transfer", "product"], name="unique_product_per_transfer"),
+            models.UniqueConstraint(
+                fields=["transfer", "product"], condition=models.Q(variant__isnull=True),
+                name="unique_product_without_variant_per_transfer",
+            ),
+            models.UniqueConstraint(
+                fields=["transfer", "variant"], condition=models.Q(variant__isnull=False),
+                name="unique_variant_per_transfer",
+            ),
             models.CheckConstraint(condition=models.Q(quantity__gt=0), name="transfer_quantity_positive"),
+            models.CheckConstraint(
+                condition=models.Q(received_quantity__gte=0),
+                name="transfer_received_not_negative",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(received_quantity__lte=models.F("quantity")),
+                name="transfer_received_within_quantity",
+            ),
         ]
 
     def __str__(self):
@@ -431,14 +710,41 @@ class StocktakeLine(TenantScopedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     stocktake = models.ForeignKey(Stocktake, on_delete=models.CASCADE, related_name="lines")
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="stocktake_lines")
+    variant = models.ForeignKey(
+        ProductVariant, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="stocktake_lines",
+    )
     counted_quantity = models.DecimalField(max_digits=14, decimal_places=3)
     expected_quantity = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
     difference = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    batch = models.ForeignKey(
+        StockBatch, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="stocktake_lines",
+    )
+    serials = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering = ["created_at"]
         constraints = [
-            models.UniqueConstraint(fields=["stocktake", "product"], name="unique_product_per_stocktake"),
+            models.UniqueConstraint(
+                fields=["stocktake", "product"],
+                condition=models.Q(variant__isnull=True, batch__isnull=True),
+                name="unique_product_without_variant_per_stocktake",
+            ),
+            models.UniqueConstraint(
+                fields=["stocktake", "product", "batch"],
+                condition=models.Q(variant__isnull=True, batch__isnull=False),
+                name="unique_product_batch_per_stocktake",
+            ),
+            models.UniqueConstraint(
+                fields=["stocktake", "variant"], condition=models.Q(variant__isnull=False, batch__isnull=True),
+                name="unique_variant_per_stocktake",
+            ),
+            models.UniqueConstraint(
+                fields=["stocktake", "variant", "batch"],
+                condition=models.Q(variant__isnull=False, batch__isnull=False),
+                name="unique_variant_batch_per_stocktake",
+            ),
             models.CheckConstraint(condition=models.Q(counted_quantity__gte=0), name="stocktake_count_not_negative"),
         ]
 

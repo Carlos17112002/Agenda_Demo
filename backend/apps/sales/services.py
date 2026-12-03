@@ -6,8 +6,10 @@ from rest_framework import status
 from rest_framework.exceptions import APIException, ValidationError
 
 from apps.audit.services import record_event
-from apps.inventory.models import InventoryMovement
-from apps.inventory.services import record_movement
+from apps.inventory.models import InventoryMovement, StockSerial
+from apps.inventory.services import (
+    NeedsSerials, ensure_variant, record_consumption, record_movement,
+)
 
 from .models import CashSession, Expense, PaymentRecord, Sale, SaleLine
 
@@ -63,22 +65,51 @@ def _normalize_sale_lines(lines, company):
                 raise ValidationError({"lines": f"El producto {product.sku} está inactivo."})
             if product.kind != "stock":
                 raise ValidationError({"lines": f"El objeto {product.sku} no maneja stock."})
-            key = ("product", product.pk)
+            variant = ensure_variant(raw.get("variant"), product, company)
+            serials = [str(value).strip() for value in (raw.get("serials") or [])
+                       if str(value).strip()]
+            batch = raw.get("batch")
+            if product.track_serials:
+                if quantity != quantity.to_integral_value() or len(serials) != int(quantity):
+                    raise NeedsSerials(f"Selecciona una serie por unidad de {product.sku}.")
+            elif serials:
+                raise ValidationError({"lines": f"El producto {product.sku} no usa series."})
+            if product.track_batches and batch is not None:
+                _ensure_company(batch, company, "batch")
+                if batch.product_id != product.id:
+                    raise ValidationError({"lines": f"El lote no pertenece a {product.sku}."})
+            elif not product.track_batches and batch is not None:
+                raise ValidationError({"lines": f"El producto {product.sku} no usa lotes."})
+            if variant is not None:
+                key = ("variant", variant.pk, tuple(sorted(serials)))
+                default_price = variant.effective_price
+                description = f"{product.name} · {variant.name}"
+                sku = variant.sku
+            else:
+                key = ("product", product.pk, tuple(sorted(serials)))
+                default_price = product.price
+                description = product.name
+                sku = product.sku
             price = raw.get("unit_price")
-            price = product.price if price is None else _decimal(price)
+            price = default_price if price is None else _decimal(price)
             entry = {
-                "kind": SaleLine.Kind.PRODUCT, "product": product, "service": None,
-                "description": product.name, "sku": product.sku,
+                "kind": SaleLine.Kind.PRODUCT, "product": product, "variant": variant,
+                "variant_name": variant.name if variant is not None else "",
+                "service": None, "description": description, "sku": sku,
+                "batch": batch, "serials": serials,
             }
         else:
             _ensure_company(service, company, "service")
             if not service.active:
                 raise ValidationError({"lines": f"El servicio {service.name} está inactivo."})
+            if raw.get("variant") is not None:
+                raise ValidationError({"lines": "Un servicio no admite variantes."})
             key = ("service", service.pk)
             price = raw.get("unit_price")
             price = service.price if price is None else _decimal(price)
             entry = {
-                "kind": SaleLine.Kind.SERVICE, "product": None, "service": service,
+                "kind": SaleLine.Kind.SERVICE, "product": None, "variant": None,
+                "variant_name": "", "service": service,
                 "description": service.name, "sku": "",
             }
 
@@ -231,7 +262,7 @@ def complete_sale(*, sale, payments, actor=None):
         if current.status != Sale.Status.DRAFT:
             raise InvalidSaleState("Solo se puede completar una venta en borrador.")
 
-        lines = list(current.lines.select_related("product").order_by("product_id"))
+        lines = list(current.lines.select_related("product", "variant").order_by("product_id"))
         if not lines:
             raise SalesError("La venta no tiene líneas.")
         total = current.total
@@ -249,14 +280,38 @@ def complete_sale(*, sale, payments, actor=None):
             if not current.warehouse.active:
                 raise InvalidSaleState("La bodega de la venta está inactiva.")
             for line in product_lines:
-                movement = record_movement(
-                    company=current.company, warehouse=current.warehouse,
-                    product=line.product, kind=InventoryMovement.Kind.SALE,
-                    direction=InventoryMovement.Direction.OUT, quantity=line.quantity,
-                    reference_type="sale", reference_id=current.id,
-                    note=f"Venta {current.number}", actor=actor,
-                )
-                line.unit_cost = movement.unit_cost
+                if line.product.track_serials:
+                    record_consumption(
+                        company=current.company, warehouse=current.warehouse,
+                        product=line.product, variant=line.variant,
+                        kind=InventoryMovement.Kind.SALE, quantity=line.quantity,
+                        serials=line.serials or None,
+                        serial_status=StockSerial.Status.SOLD,
+                        reference_type="sale", reference_id=current.id,
+                        note=f"Venta {current.number}", actor=actor,
+                    )
+                    StockSerial.objects.filter(
+                        company=current.company, serial__in=line.serials or [],
+                    ).update(sale_line=line)
+                elif line.product.track_batches:
+                    movements = record_consumption(
+                        company=current.company, warehouse=current.warehouse,
+                        product=line.product, variant=line.variant, batch=line.batch,
+                        kind=InventoryMovement.Kind.SALE, quantity=line.quantity,
+                        reference_type="sale", reference_id=current.id,
+                        note=f"Venta {current.number}", actor=actor,
+                    )
+                    line.unit_cost = movements[0].unit_cost
+                else:
+                    movement = record_movement(
+                        company=current.company, warehouse=current.warehouse,
+                        product=line.product, variant=line.variant,
+                        kind=InventoryMovement.Kind.SALE,
+                        direction=InventoryMovement.Direction.OUT, quantity=line.quantity,
+                        reference_type="sale", reference_id=current.id,
+                        note=f"Venta {current.number}", actor=actor,
+                    )
+                    line.unit_cost = movement.unit_cost
                 line.save(update_fields=["unit_cost", "updated_at"])
 
         for payment in normalized_payments:
@@ -296,19 +351,26 @@ def cancel_sale(*, sale, actor=None, reason=""):
                         "No se puede anular una venta con efectivo de una caja ya cerrada."
                     )
 
-            product_lines = list(
-                current.lines.select_related("product")
-                .filter(kind=SaleLine.Kind.PRODUCT).order_by("product_id")
-            )
-            if product_lines and current.warehouse is None:
+            salidas = list(InventoryMovement.objects.select_for_update().filter(
+                company=current.company, kind=InventoryMovement.Kind.SALE,
+                reference_type="sale", reference_id=str(current.id),
+            ).select_related("batch", "serial", "product", "variant"))
+            if salidas and current.warehouse is None:
                 raise SalesError("La venta no tiene bodega para restaurar el stock.")
-            for line in product_lines:
+            for movement in salidas:
+                serial = movement.serial
+                if serial is not None:
+                    serial.status = StockSerial.Status.IN_STOCK
+                    serial.sale_line = None
+                    serial.save(update_fields=["status", "sale_line", "updated_at"])
                 record_movement(
                     company=current.company, warehouse=current.warehouse,
-                    product=line.product, kind=InventoryMovement.Kind.SALE_CANCEL,
-                    direction=InventoryMovement.Direction.IN, quantity=line.quantity,
-                    unit_cost=line.unit_cost, reference_type="sale", reference_id=current.id,
-                    note=f"Anulación {current.number}", actor=actor,
+                    product=movement.product, variant=movement.variant,
+                    batch=movement.batch, serial=serial,
+                    kind=InventoryMovement.Kind.SALE_CANCEL,
+                    direction=InventoryMovement.Direction.IN, quantity=movement.quantity,
+                    unit_cost=movement.unit_cost, reference_type="sale",
+                    reference_id=current.id, note=f"Anulación {current.number}", actor=actor,
                 )
             for payment in payments:
                 if payment.status == PaymentRecord.Status.COMPLETED:

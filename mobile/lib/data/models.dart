@@ -162,9 +162,58 @@ class ProductRecord {
   String get id => (raw['id'] ?? '').toString();
   String get sku => (raw['sku'] ?? '').toString();
   String get name => (raw['name'] ?? 'Producto').toString();
+  String get brand => (raw['brand'] ?? '').toString();
   String get price => (raw['price'] ?? '0').toString();
   bool get active => raw['active'] != false;
   double get reorderPoint => double.tryParse('${raw['reorder_point']}') ?? 0;
+  double? get minStock =>
+      raw['min_stock'] == null ? null : double.tryParse('${raw['min_stock']}');
+  double get alertThreshold => minStock ?? reorderPoint;
+  bool get trackBatches => raw['track_batches'] == true;
+  bool get trackSerials => raw['track_serials'] == true;
+}
+
+class BatchRecord {
+  BatchRecord(this.raw);
+
+  final Map<String, dynamic> raw;
+
+  String get id => (raw['id'] ?? '').toString();
+  String get lotCode => (raw['lot_code'] ?? '').toString();
+  String get productName => (raw['product_name'] ?? 'Producto').toString();
+  String get variantName => (raw['variant_name'] ?? '').toString();
+  String get warehouseName => (raw['warehouse_name'] ?? '').toString();
+  double get quantity => double.tryParse('${raw['quantity']}') ?? 0;
+  DateTime? get expiresOn => DateTime.tryParse((raw['expires_on'] ?? '').toString());
+  String get expiryStatus => (raw['expiry_status'] ?? 'ok').toString();
+  bool get isExpired => expiryStatus == 'expired';
+  bool get isExpiring => expiryStatus == 'expiring';
+}
+
+class SerialRecord {
+  SerialRecord(this.raw);
+
+  final Map<String, dynamic> raw;
+
+  String get id => (raw['id'] ?? '').toString();
+  String get serial => (raw['serial'] ?? '').toString();
+  String get statusDisplay => (raw['status_display'] ?? '').toString();
+  String get productName => (raw['product_name'] ?? 'Producto').toString();
+  String get warehouseName => (raw['warehouse_name'] ?? '').toString();
+  String get saleNumber => (raw['sale_number'] ?? '').toString();
+}
+
+class ProductVariantRecord {
+  ProductVariantRecord(this.raw);
+
+  final Map<String, dynamic> raw;
+
+  String get id => (raw['id'] ?? '').toString();
+  String get productId => (raw['product'] ?? '').toString();
+  String get name => (raw['name'] ?? 'Variante').toString();
+  String get sku => (raw['sku'] ?? '').toString();
+  double get price => double.tryParse('${raw['price']}') ?? 0;
+  bool get active => raw['active'] != false;
 }
 
 class WarehouseRecord {
@@ -226,10 +275,17 @@ class StockRow {
   final ProductRecord? product;
 
   String get warehouseName => (raw['warehouse_name'] ?? '').toString();
+  String get variantName => (raw['variant_name'] ?? '').toString();
   double get quantity => double.tryParse('${raw['quantity']}') ?? 0;
   double get averageCost => double.tryParse('${raw['average_cost']}') ?? 0;
+  double get reserved => double.tryParse('${raw['reserved']}') ?? 0;
+  double get available => double.tryParse('${raw['available']}') ?? quantity;
+  double? get minStock => raw['min_stock'] == null
+      ? product?.minStock
+      : double.tryParse('${raw['min_stock']}');
   bool get lowStock {
-    final point = product?.reorderPoint ?? 0;
+    if (raw['low_stock'] is bool) return raw['low_stock'] as bool;
+    final point = minStock ?? product?.alertThreshold ?? 0;
     return point > 0 && quantity <= point;
   }
 }
@@ -377,6 +433,86 @@ class CompanyCreationResult {
       trialEndsAt: trialEndsAt,
     );
   }
+}
+
+class SupplierRecord {
+  SupplierRecord(this.raw);
+  final Map<String, dynamic> raw;
+  String get id => '${raw['id']}';
+  String get name => '${raw['name'] ?? ''}';
+}
+
+class PurchaseLineRecord {
+  PurchaseLineRecord(this.raw);
+  final Map<String, dynamic> raw;
+  String get id => '${raw['id']}';
+  String get product => '${raw['product'] ?? ''}';
+  String get productName => '${raw['product_name'] ?? ''}';
+  String get productSku => '${raw['product_sku'] ?? ''}';
+  String get quantity => '${raw['quantity'] ?? '0'}';
+  String get receivedQuantity => '${raw['received_quantity'] ?? '0'}';
+  String get pendingQuantity => '${raw['pending_quantity'] ?? '0'}';
+  String get unitCost => '${raw['unit_cost'] ?? '0'}';
+  String get lotCode => '${raw['lot_code'] ?? ''}';
+  String get expiresOn => '${raw['expires_on'] ?? ''}';
+  bool get trackBatches => raw['track_batches'] == true;
+  bool get trackSerials => raw['track_serials'] == true;
+}
+
+class SupplierPaymentRecord {
+  SupplierPaymentRecord(this.raw);
+  final Map<String, dynamic> raw;
+  String get id => '${raw['id']}';
+  String get amount => '${raw['amount'] ?? '0'}';
+  String get methodDisplay => '${raw['method_display'] ?? ''}';
+  String get paidAt => '${raw['paid_at'] ?? ''}';
+  String get reference => '${raw['reference'] ?? ''}';
+}
+
+class PurchaseRecord {
+  PurchaseRecord(this.raw);
+  final Map<String, dynamic> raw;
+  String get id => '${raw['id']}';
+  String get number => '${raw['number'] ?? ''}';
+  String get supplierName => '${raw['supplier_name'] ?? ''}';
+  String get warehouseName => '${raw['warehouse_name'] ?? ''}';
+  String get status => '${raw['status'] ?? ''}';
+  String get statusDisplay => '${raw['status_display'] ?? ''}';
+  String get total => '${raw['total'] ?? '0'}';
+  String get paidAmount => '${raw['paid_amount'] ?? '0'}';
+  String get balanceDue => '${raw['balance_due'] ?? '0'}';
+  String get paymentStatus => '${raw['payment_status'] ?? ''}';
+  String get paymentStatusDisplay => '${raw['payment_status_display'] ?? ''}';
+  String get dueDate => raw['due_date'] == null ? '' : '${raw['due_date']}';
+  List<PurchaseLineRecord> get lines =>
+      _list(raw['lines']).map(_map).map(PurchaseLineRecord.new).toList();
+  List<SupplierPaymentRecord> get payments =>
+      _list(raw['payments']).map(_map).map(SupplierPaymentRecord.new).toList();
+}
+
+class TransferLineRecord {
+  TransferLineRecord(this.raw);
+  final Map<String, dynamic> raw;
+  String get id => '${raw['id']}';
+  String get productName => '${raw['product_name'] ?? ''}';
+  String get productSku => '${raw['product_sku'] ?? ''}';
+  String get quantity => '${raw['quantity'] ?? '0'}';
+  String get receivedQuantity => '${raw['received_quantity'] ?? '0'}';
+  List<String> get serials =>
+      ((raw['serials'] as List?) ?? const []).map((value) => '$value').toList();
+}
+
+class TransferRecord {
+  TransferRecord(this.raw);
+  final Map<String, dynamic> raw;
+  String get id => '${raw['id']}';
+  String get number => '${raw['number'] ?? ''}';
+  String get fromWarehouseName => '${raw['from_warehouse_name'] ?? ''}';
+  String get toWarehouseName => '${raw['to_warehouse_name'] ?? ''}';
+  String get status => '${raw['status'] ?? ''}';
+  String get statusDisplay => '${raw['status_display'] ?? ''}';
+  List<TransferLineRecord> get lines =>
+      _list(raw['lines']).map(_map).map(TransferLineRecord.new).toList();
 }
 
 Map<String, dynamic> _map(dynamic value) {

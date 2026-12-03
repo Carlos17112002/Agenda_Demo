@@ -15,8 +15,9 @@ from .files import (
     validate_document,
 )
 from .models import (
-    Category, Document, InventoryMovement, Product, PurchaseLine, PurchaseOrder, StockBalance,
-    Stocktake, StocktakeLine, Supplier, Transfer, TransferLine, Warehouse,
+    Category, Document, InventoryMovement, Product, ProductVariant, PurchaseLine, PurchaseOrder,
+    StockBalance, StockBatch, StockSerial, Stocktake, StocktakeLine, Supplier, SupplierPayment,
+    Transfer, TransferLine, Warehouse,
 )
 
 
@@ -82,13 +83,25 @@ class ProductSerializer(TenantOwnedSerializer):
     assigned_worker_name = serializers.SerializerMethodField()
     supplier_name = serializers.CharField(source="supplier.name", read_only=True)
     photo_url = serializers.SerializerMethodField()
+    brand = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    tax_rate = serializers.DecimalField(
+        max_digits=5, decimal_places=2, min_value=Decimal("0"), max_value=Decimal("100"),
+        required=False,
+    )
+    min_stock = serializers.DecimalField(
+        max_digits=14, decimal_places=3, required=False, allow_null=True, min_value=Decimal("0"),
+    )
+    max_stock = serializers.DecimalField(
+        max_digits=14, decimal_places=3, required=False, allow_null=True, min_value=Decimal("0"),
+    )
 
     class Meta:
         model = Product
         fields = [
             "id", "company", "kind", "kind_display", "status", "status_display",
             "sku", "name", "description", "category", "category_name", "unit",
-            "unit_display", "cost", "price", "reorder_point", "barcode",
+            "unit_display", "cost", "price", "reorder_point", "brand", "tax_rate",
+            "min_stock", "max_stock", "track_batches", "track_serials", "barcode",
             "branch", "branch_name", "assigned_worker", "assigned_worker_name",
             "serial_number", "internal_code", "quantity", "purchase_date",
             "supplier", "supplier_name", "warranty_until", "notes",
@@ -144,6 +157,71 @@ class ProductSerializer(TenantOwnedSerializer):
             existing = existing.exclude(pk=instance.pk)
         if existing.exists():
             raise serializers.ValidationError({"sku": "Ya existe un producto con este SKU."})
+        min_stock = attrs.get("min_stock", getattr(instance, "min_stock", None))
+        max_stock = attrs.get("max_stock", getattr(instance, "max_stock", None))
+        if min_stock is not None and max_stock is not None and min_stock > max_stock:
+            raise serializers.ValidationError(
+                {"max_stock": "El máximo debe ser mayor o igual que el mínimo."}
+            )
+        return attrs
+
+
+class ProductVariantSerializer(TenantOwnedSerializer):
+    product = serializers.PrimaryKeyRelatedField(read_only=True)
+    effective_price = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+    effective_cost = serializers.DecimalField(max_digits=14, decimal_places=4, read_only=True)
+    price = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, allow_null=True, min_value=Decimal("0"),
+    )
+    cost = serializers.DecimalField(
+        max_digits=14, decimal_places=4, required=False, allow_null=True, min_value=Decimal("0"),
+    )
+
+    class Meta:
+        model = ProductVariant
+        fields = [
+            "id", "company", "product", "name", "attributes", "sku", "barcode",
+            "price", "cost", "effective_price", "effective_cost", "active",
+            "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        tenant = request_tenant(self.context["request"])
+        product = attrs.get("product", getattr(self.instance, "product", None))
+        if product is None:
+            product = self.context.get("product")
+        if product is None:
+            raise serializers.ValidationError({"product": "Indica el producto."})
+        if product.company_id != tenant.id:
+            raise serializers.ValidationError({"product": "El producto no pertenece a la empresa activa."})
+        if product.kind != Product.Kind.STOCK:
+            raise serializers.ValidationError({"product": "Los objetos no admiten variantes."})
+
+        sku = (attrs.get("sku") or getattr(self.instance, "sku", "")).strip()
+        if not sku:
+            raise serializers.ValidationError({"sku": "El SKU de la variante es obligatorio."})
+        attrs["sku"] = sku
+        collision = (
+            Product.objects.filter(company=tenant, sku=sku).exists()
+            or ProductVariant.objects.filter(company=tenant, sku=sku)
+            .exclude(pk=getattr(self.instance, "pk", None)).exists()
+        )
+        if collision:
+            raise serializers.ValidationError({"sku": "Ya existe un producto o variante con este SKU."})
+
+        attributes = attrs.get("attributes", getattr(self.instance, "attributes", {}))
+        if not isinstance(attributes, dict):
+            raise serializers.ValidationError({"attributes": "Los atributos deben ser un objeto."})
+        duplicates = ProductVariant.objects.filter(
+            company=tenant, product=product, attributes=attributes,
+        )
+        if self.instance is not None:
+            duplicates = duplicates.exclude(pk=self.instance.pk)
+        if attributes and duplicates.exists():
+            raise serializers.ValidationError(
+                {"attributes": "Ya existe una variante con esos atributos."}
+            )
         return attrs
 
 
@@ -189,14 +267,83 @@ class StockBalanceSerializer(serializers.ModelSerializer):
     product = serializers.UUIDField(source="product_id", read_only=True)
     product_name = serializers.CharField(source="product.name", read_only=True)
     product_sku = serializers.CharField(source="product.sku", read_only=True)
+    variant = serializers.UUIDField(source="variant_id", read_only=True, allow_null=True)
+    variant_name = serializers.CharField(source="variant.name", read_only=True, allow_null=True)
     quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
     average_cost = serializers.DecimalField(max_digits=14, decimal_places=4, read_only=True)
     value = serializers.DecimalField(max_digits=18, decimal_places=4, read_only=True)
+    reserved = serializers.SerializerMethodField()
+    available = serializers.SerializerMethodField()
+    in_transit = serializers.SerializerMethodField()
+    min_stock = serializers.SerializerMethodField()
+    max_stock = serializers.SerializerMethodField()
+    low_stock = serializers.SerializerMethodField()
 
     class Meta:
         model = StockBalance
         fields = ["id", "company", "warehouse", "warehouse_name", "product", "product_name",
-                  "product_sku", "quantity", "average_cost", "value", "updated_at"]
+                  "product_sku", "variant", "variant_name", "quantity", "average_cost", "value",
+                  "reserved", "available", "in_transit", "min_stock", "max_stock", "low_stock",
+                  "updated_at"]
+        read_only_fields = fields
+
+    def get_reserved(self, obj):
+        return "0.000"
+
+    def get_available(self, obj):
+        return f"{obj.quantity:.3f}"
+
+    def get_in_transit(self, obj):
+        return f"{getattr(obj, 'in_transit', Decimal('0')) or Decimal('0'):.3f}"
+
+    def get_min_stock(self, obj):
+        return f"{obj.product.stock_alert_threshold:.3f}"
+
+    def get_max_stock(self, obj):
+        return f"{obj.product.max_stock:.3f}" if obj.product.max_stock is not None else None
+
+    def get_low_stock(self, obj):
+        threshold = obj.product.stock_alert_threshold
+        return bool(threshold) and obj.quantity <= threshold
+
+
+class StockBatchSerializer(serializers.ModelSerializer):
+    warehouse = serializers.UUIDField(source="warehouse_id", read_only=True)
+    warehouse_name = serializers.CharField(source="warehouse.name", read_only=True)
+    product = serializers.UUIDField(source="product_id", read_only=True)
+    product_name = serializers.CharField(source="product.name", read_only=True)
+    product_sku = serializers.CharField(source="product.sku", read_only=True)
+    variant = serializers.UUIDField(source="variant_id", read_only=True, allow_null=True)
+    variant_name = serializers.CharField(source="variant.name", read_only=True, allow_null=True)
+    expiry_status = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = StockBatch
+        fields = ["id", "warehouse", "warehouse_name", "product", "product_name", "product_sku",
+                  "variant", "variant_name", "lot_code", "expires_on", "quantity", "unit_cost",
+                  "active", "expiry_status", "created_at", "updated_at"]
+        read_only_fields = fields
+
+
+class StockSerialSerializer(serializers.ModelSerializer):
+    warehouse = serializers.UUIDField(source="warehouse_id", read_only=True)
+    warehouse_name = serializers.CharField(source="warehouse.name", read_only=True)
+    product = serializers.UUIDField(source="product_id", read_only=True)
+    product_name = serializers.CharField(source="product.name", read_only=True)
+    product_sku = serializers.CharField(source="product.sku", read_only=True)
+    variant = serializers.UUIDField(source="variant_id", read_only=True, allow_null=True)
+    variant_name = serializers.CharField(source="variant.name", read_only=True, allow_null=True)
+    batch = serializers.UUIDField(source="batch_id", read_only=True, allow_null=True)
+    lot_code = serializers.CharField(source="batch.lot_code", read_only=True, allow_null=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    sale = serializers.UUIDField(source="sale_line.sale_id", read_only=True, allow_null=True)
+    sale_number = serializers.CharField(source="sale_line.sale.number", read_only=True, allow_null=True)
+
+    class Meta:
+        model = StockSerial
+        fields = ["id", "warehouse", "warehouse_name", "product", "product_name", "product_sku",
+                  "variant", "variant_name", "batch", "lot_code", "serial", "status",
+                  "status_display", "sale", "sale_number", "created_at", "updated_at"]
         read_only_fields = fields
 
 
@@ -207,25 +354,35 @@ class InventoryMovementSerializer(serializers.ModelSerializer):
     product = serializers.UUIDField(source="product_id", read_only=True)
     product_name = serializers.CharField(source="product.name", read_only=True)
     product_sku = serializers.CharField(source="product.sku", read_only=True)
+    variant = serializers.UUIDField(source="variant_id", read_only=True, allow_null=True)
+    variant_name = serializers.CharField(source="variant.name", read_only=True, allow_null=True)
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
     direction_display = serializers.CharField(source="get_direction_display", read_only=True)
     actor_email = serializers.EmailField(source="actor.email", read_only=True, allow_null=True)
     quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
     unit_cost = serializers.DecimalField(max_digits=14, decimal_places=4, read_only=True)
     balance_after = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
+    batch = serializers.UUIDField(source="batch_id", read_only=True, allow_null=True)
+    batch_lot_code = serializers.CharField(source="batch.lot_code", read_only=True, allow_null=True)
+    serial = serializers.UUIDField(source="serial_id", read_only=True, allow_null=True)
+    serial_number = serializers.CharField(source="serial.serial", read_only=True, allow_null=True)
 
     class Meta:
         model = InventoryMovement
         fields = ["id", "company", "warehouse", "warehouse_name", "product", "product_name",
-                  "product_sku", "kind", "kind_display", "direction", "direction_display",
-                  "quantity", "unit_cost", "balance_after", "reference_type", "reference_id",
-                  "note", "actor_email", "created_at"]
+                  "product_sku", "variant", "variant_name", "kind", "kind_display",
+                  "direction", "direction_display", "quantity", "unit_cost", "balance_after",
+                  "batch", "batch_lot_code", "serial", "serial_number",
+                  "reference_type", "reference_id", "note", "actor_email", "created_at"]
         read_only_fields = fields
 
 
 class ManualMovementSerializer(RejectCompanyMixin, serializers.Serializer):
     warehouse = serializers.PrimaryKeyRelatedField(queryset=Warehouse.objects.all())
     product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all())
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.all(), required=False, allow_null=True,
+    )
     kind = serializers.ChoiceField(choices=[
         InventoryMovement.Kind.ENTRY, InventoryMovement.Kind.EXIT,
     ])
@@ -234,11 +391,23 @@ class ManualMovementSerializer(RejectCompanyMixin, serializers.Serializer):
         max_digits=14, decimal_places=4, min_value=Decimal("0"), required=False, allow_null=True,
     )
     note = serializers.CharField(required=False, allow_blank=True, max_length=240)
+    lot_code = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    expires_on = serializers.DateField(required=False, allow_null=True)
+    serials = serializers.ListField(
+        child=serializers.CharField(max_length=120), required=False, allow_empty=True,
+    )
 
     def validate(self, attrs):
         company = request_tenant(self.context["request"])
         _ensure_company(attrs["warehouse"], company, "warehouse")
         _ensure_company(attrs["product"], company, "product")
+        variant = attrs.get("variant")
+        if variant is not None:
+            _ensure_company(variant, company, "variant")
+            if variant.product_id != attrs["product"].id:
+                raise serializers.ValidationError(
+                    {"variant": "La variante no pertenece al producto."},
+                )
         return attrs
 
 
@@ -246,13 +415,33 @@ class PurchaseLineSerializer(serializers.ModelSerializer):
     product = serializers.UUIDField(source="product_id", read_only=True)
     product_name = serializers.CharField(source="product.name", read_only=True)
     product_sku = serializers.CharField(source="product.sku", read_only=True)
+    variant = serializers.UUIDField(source="variant_id", read_only=True, allow_null=True)
+    variant_name = serializers.CharField(source="variant.name", read_only=True, allow_null=True)
     quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
+    received_quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
+    pending_quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
     unit_cost = serializers.DecimalField(max_digits=14, decimal_places=4, read_only=True)
     subtotal = serializers.DecimalField(max_digits=18, decimal_places=4, read_only=True)
+    track_batches = serializers.BooleanField(source="product.track_batches", read_only=True)
+    track_serials = serializers.BooleanField(source="product.track_serials", read_only=True)
 
     class Meta:
         model = PurchaseLine
-        fields = ["id", "product", "product_name", "product_sku", "quantity", "unit_cost", "subtotal"]
+        fields = ["id", "product", "product_name", "product_sku", "variant", "variant_name",
+                  "quantity", "received_quantity", "pending_quantity", "unit_cost", "lot_code",
+                  "expires_on", "subtotal", "track_batches", "track_serials"]
+        read_only_fields = fields
+
+
+class SupplierPaymentSerializer(serializers.ModelSerializer):
+    purchase = serializers.UUIDField(source="purchase_id", read_only=True)
+    method_display = serializers.CharField(source="get_method_display", read_only=True)
+    actor_email = serializers.EmailField(source="actor.email", read_only=True, allow_null=True)
+
+    class Meta:
+        model = SupplierPayment
+        fields = ["id", "purchase", "amount", "method", "method_display", "paid_at",
+                  "reference", "actor_email", "created_at"]
         read_only_fields = fields
 
 
@@ -265,29 +454,75 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     lines = PurchaseLineSerializer(many=True, read_only=True)
     total = serializers.DecimalField(max_digits=18, decimal_places=4, read_only=True)
+    paid_amount = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
+    balance_due = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
+    payment_status = serializers.CharField(read_only=True)
+    payment_status_display = serializers.SerializerMethodField()
+    payments = SupplierPaymentSerializer(many=True, read_only=True)
     created_by_email = serializers.EmailField(source="created_by.email", read_only=True, allow_null=True)
 
     class Meta:
         model = PurchaseOrder
         fields = ["id", "company", "number", "supplier", "supplier_name", "warehouse",
-                  "warehouse_name", "status", "status_display", "expected_at", "ordered_at",
-                  "received_at", "canceled_at", "notes", "lines", "total", "created_by_email",
-                  "created_at", "updated_at"]
+                  "warehouse_name", "status", "status_display", "expected_at", "due_date",
+                  "ordered_at", "received_at", "canceled_at", "notes", "lines", "total",
+                  "paid_amount", "balance_due", "payment_status", "payment_status_display",
+                  "payments", "created_by_email", "created_at", "updated_at"]
         read_only_fields = fields
+
+    def get_payment_status_display(self, obj):
+        return PurchaseOrder.PaymentStatus(obj.payment_status).label
 
 
 class PurchaseLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
     product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all())
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.all(), required=False, allow_null=True,
+    )
     quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
     unit_cost = serializers.DecimalField(
         max_digits=14, decimal_places=4, min_value=Decimal("0"), required=False, default=Decimal("0"),
     )
+    lot_code = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    expires_on = serializers.DateField(required=False, allow_null=True)
+
+
+class PurchaseReceiptLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
+    line = serializers.PrimaryKeyRelatedField(queryset=PurchaseLine.objects.all())
+    quantity = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0.001"),
+    )
+    lot_code = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    expires_on = serializers.DateField(required=False, allow_null=True)
+    serials = serializers.ListField(
+        child=serializers.CharField(max_length=120), required=False, allow_empty=True,
+    )
+
+
+class PurchaseReceiveSerializer(RejectCompanyMixin, serializers.Serializer):
+    lines = PurchaseReceiptLineInputSerializer(many=True, required=False)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=240)
+
+
+class SupplierPaymentInputSerializer(RejectCompanyMixin, serializers.Serializer):
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2)
+    method = serializers.ChoiceField(
+        choices=SupplierPayment.Method.choices, default=SupplierPayment.Method.TRANSFER,
+    )
+    paid_at = serializers.DateTimeField(required=False)
+    reference = serializers.CharField(required=False, allow_blank=True, max_length=120)
+
+    def validate_amount(self, value):
+        if value == 0:
+            raise serializers.ValidationError("El monto no puede ser cero.")
+        return value
 
 
 class PurchaseOrderWriteSerializer(RejectCompanyMixin, serializers.Serializer):
     supplier = serializers.PrimaryKeyRelatedField(queryset=Supplier.objects.all())
     warehouse = serializers.PrimaryKeyRelatedField(queryset=Warehouse.objects.all())
     expected_at = serializers.DateTimeField(required=False, allow_null=True)
+    due_date = serializers.DateField(required=False, allow_null=True)
     notes = serializers.CharField(required=False, allow_blank=True, max_length=2000)
     lines = PurchaseLineInputSerializer(many=True)
 
@@ -303,12 +538,16 @@ class TransferLineSerializer(serializers.ModelSerializer):
     product = serializers.UUIDField(source="product_id", read_only=True)
     product_name = serializers.CharField(source="product.name", read_only=True)
     product_sku = serializers.CharField(source="product.sku", read_only=True)
+    variant = serializers.UUIDField(source="variant_id", read_only=True, allow_null=True)
+    variant_name = serializers.CharField(source="variant.name", read_only=True, allow_null=True)
     quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
+    received_quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
     unit_cost = serializers.DecimalField(max_digits=14, decimal_places=4, read_only=True)
 
     class Meta:
         model = TransferLine
-        fields = ["id", "product", "product_name", "product_sku", "quantity", "unit_cost"]
+        fields = ["id", "product", "product_name", "product_sku", "variant", "variant_name",
+                  "quantity", "received_quantity", "unit_cost", "serials"]
         read_only_fields = fields
 
 
@@ -319,21 +558,31 @@ class TransferSerializer(serializers.ModelSerializer):
     to_warehouse = serializers.UUIDField(source="to_warehouse_id", read_only=True)
     to_warehouse_name = serializers.CharField(source="to_warehouse.name", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
+    requested_at = serializers.DateTimeField(read_only=True)
+    approved_at = serializers.DateTimeField(read_only=True)
+    received_at = serializers.DateTimeField(source="completed_at", read_only=True)
     lines = TransferLineSerializer(many=True, read_only=True)
     created_by_email = serializers.EmailField(source="created_by.email", read_only=True, allow_null=True)
 
     class Meta:
         model = Transfer
         fields = ["id", "company", "number", "from_warehouse", "from_warehouse_name",
-                  "to_warehouse", "to_warehouse_name", "status", "status_display", "dispatched_at",
-                  "completed_at", "canceled_at", "notes", "lines", "created_by_email",
+                  "to_warehouse", "to_warehouse_name", "status", "status_display",
+                  "requested_at", "approved_at", "dispatched_at", "received_at", "canceled_at",
+                  "notes", "lines", "created_by_email",
                   "created_at", "updated_at"]
         read_only_fields = fields
 
 
 class TransferLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
     product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all())
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.all(), required=False, allow_null=True,
+    )
     quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
+    serials = serializers.ListField(
+        child=serializers.CharField(max_length=120), required=False, allow_empty=True,
+    )
 
 
 class TransferWriteSerializer(RejectCompanyMixin, serializers.Serializer):
@@ -343,10 +592,27 @@ class TransferWriteSerializer(RejectCompanyMixin, serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
 
+class TransferReceiveLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
+    line = serializers.PrimaryKeyRelatedField(queryset=TransferLine.objects.all())
+    received_quantity = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0"), required=False,
+    )
+    serials = serializers.ListField(
+        child=serializers.CharField(max_length=120), required=False, allow_empty=True,
+    )
+
+
+class TransferReceiveSerializer(RejectCompanyMixin, serializers.Serializer):
+    lines = TransferReceiveLineInputSerializer(many=True, required=False)
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=240)
+
+
 class StocktakeLineSerializer(serializers.ModelSerializer):
     product = serializers.UUIDField(source="product_id", read_only=True)
     product_name = serializers.CharField(source="product.name", read_only=True)
     product_sku = serializers.CharField(source="product.sku", read_only=True)
+    variant = serializers.UUIDField(source="variant_id", read_only=True, allow_null=True)
+    variant_name = serializers.CharField(source="variant.name", read_only=True, allow_null=True)
     counted_quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
     expected_quantity = serializers.DecimalField(
         max_digits=14, decimal_places=3, read_only=True, allow_null=True,
@@ -354,11 +620,14 @@ class StocktakeLineSerializer(serializers.ModelSerializer):
     difference = serializers.DecimalField(
         max_digits=14, decimal_places=3, read_only=True, allow_null=True,
     )
+    batch = serializers.UUIDField(source="batch_id", read_only=True, allow_null=True)
+    batch_lot_code = serializers.CharField(source="batch.lot_code", read_only=True, allow_null=True)
 
     class Meta:
         model = StocktakeLine
-        fields = ["id", "product", "product_name", "product_sku", "counted_quantity",
-                  "expected_quantity", "difference"]
+        fields = ["id", "product", "product_name", "product_sku", "variant", "variant_name",
+                  "counted_quantity", "expected_quantity", "difference",
+                  "batch", "batch_lot_code", "serials"]
         read_only_fields = fields
 
 
@@ -380,7 +649,23 @@ class StocktakeSerializer(serializers.ModelSerializer):
 
 class StocktakeLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
     product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all())
-    counted_quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0"))
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.all(), required=False, allow_null=True,
+    )
+    batch = serializers.PrimaryKeyRelatedField(
+        queryset=StockBatch.objects.all(), required=False, allow_null=True,
+    )
+    counted_quantity = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0"), required=False,
+    )
+    serials = serializers.ListField(
+        child=serializers.CharField(max_length=120), required=False, allow_empty=True,
+    )
+
+    def validate(self, attrs):
+        if not attrs.get("serials") and "counted_quantity" not in attrs:
+            raise serializers.ValidationError({"counted_quantity": "Indica la cantidad contada."})
+        return attrs
 
 
 class StocktakeWriteSerializer(RejectCompanyMixin, serializers.Serializer):

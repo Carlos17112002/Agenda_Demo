@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from apps.customers.models import Customer
 from apps.catalog.models import Service
-from apps.inventory.models import Product, Warehouse
+from apps.inventory.models import Product, ProductVariant, StockBatch, Warehouse
 from apps.tenancy.models import Branch
 
 from .models import CashSession, Expense, PaymentRecord, Sale, SaleLine
@@ -39,13 +39,16 @@ class SaleLineSerializer(serializers.ModelSerializer):
     product_name = serializers.SerializerMethodField()
     service_name = serializers.SerializerMethodField()
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    variant = serializers.UUIDField(source="variant_id", read_only=True, allow_null=True)
+    batch = serializers.UUIDField(source="batch_id", read_only=True, allow_null=True)
+    variant_name = serializers.CharField(read_only=True)
     line_total = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
 
     class Meta:
         model = SaleLine
         fields = ["id", "kind", "kind_display", "product", "product_name", "service",
-                  "service_name", "description", "sku", "quantity", "unit_price",
-                  "unit_cost", "line_total"]
+                  "service_name", "variant", "variant_name", "description", "sku",
+                  "quantity", "unit_price", "unit_cost", "batch", "serials", "line_total"]
         read_only_fields = fields
 
     def get_product_name(self, obj):
@@ -63,6 +66,7 @@ class SaleSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     subtotal = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
     total = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
+    tax_breakdown = serializers.SerializerMethodField()
     paid_total = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
     balance = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
     created_by_email = serializers.EmailField(source="created_by.email", read_only=True, allow_null=True)
@@ -73,13 +77,17 @@ class SaleSerializer(serializers.ModelSerializer):
         model = Sale
         fields = ["id", "company", "number", "branch", "branch_name", "customer", "customer_name",
                   "warehouse", "warehouse_name", "status", "status_display", "subtotal", "discount",
-                  "total", "paid_total", "balance", "notes", "completed_at", "canceled_at",
-                  "canceled_reason", "created_by_email", "lines", "payments", "created_at",
-                  "updated_at"]
+                  "total", "tax_breakdown", "paid_total", "balance", "notes", "completed_at",
+                  "canceled_at", "canceled_reason", "created_by_email", "lines", "payments",
+                  "created_at", "updated_at"]
         read_only_fields = fields
 
     def get_customer_name(self, obj):
         return str(obj.customer) if obj.customer_id else None
+
+    def get_tax_breakdown(self, obj):
+        breakdown = obj.tax_breakdown
+        return {"base": f"{breakdown['base']:.2f}", "tax": f"{breakdown['tax']:.2f}"}
 
 
 class SaleLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
@@ -89,10 +97,19 @@ class SaleLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
     service = serializers.PrimaryKeyRelatedField(
         queryset=Service.objects.all(), required=False, allow_null=True,
     )
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.all(), required=False, allow_null=True,
+    )
     quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
     unit_price = serializers.DecimalField(
         max_digits=14, decimal_places=2, min_value=Decimal("0"),
         required=False, allow_null=True,
+    )
+    batch = serializers.PrimaryKeyRelatedField(
+        queryset=StockBatch.objects.all(), required=False, allow_null=True,
+    )
+    serials = serializers.ListField(
+        child=serializers.CharField(max_length=120), required=False, allow_empty=True,
     )
 
     def validate(self, attrs):

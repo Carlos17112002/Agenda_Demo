@@ -9,10 +9,12 @@ import { createCustomersApi } from './customers';
 import { createInventoryApi } from './inventory';
 import { createMembersApi } from './members';
 import { createPublicAccountsApi } from './publicAccounts';
+import { createPurchasesApi } from './purchases';
 import { createSaasApi } from './saas';
 import { createServicesApi } from './services';
 import { createSummaryApi } from './summary';
 import { createTeamApi } from './team';
+import { createTransfersApi } from './transfers';
 
 export const sessionRuntime: {
   accessToken: string | null;
@@ -52,6 +54,8 @@ export const summaryApi = createSummaryApi(apiClient);
 export const brandingApi = createBrandingApi(apiClient);
 export const branchesApi = createBranchesApi(apiClient);
 export const inventoryApi = createInventoryApi(apiClient);
+export const purchasesApi = createPurchasesApi(apiClient);
+export const transfersApi = createTransfersApi(apiClient);
 export const membersApi = createMembersApi(apiClient);
 export const saasApi = createSaasApi(apiClient);
 export const publicAccountsApi = createPublicAccountsApi(apiClient);

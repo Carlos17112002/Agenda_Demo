@@ -40,3 +40,11 @@ export function formatPercent(value: string | number | null | undefined): string
   }).format(Number.isFinite(numeric) ? numeric : 0);
   return `${formatted} %`;
 }
+
+export function formatQuantity(value: string | number | null | undefined): string {
+  const numeric = typeof value === 'number' ? value : Number.parseFloat(value ?? '0');
+  return new Intl.NumberFormat('es-CL', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 3,
+  }).format(Number.isFinite(numeric) ? numeric : 0);
+}

@@ -113,6 +113,22 @@ function useInventoryHandlers(urls: string[] = [], documentCount = 1) {
         results: [documentFixture],
       });
     }),
+    http.get('http://api.test/api/v1/inventory/warehouses/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] })),
+    http.get('http://api.test/api/v1/inventory/stock/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] })),
+    http.get('http://api.test/api/v1/inventory/batches/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] })),
+    http.get('http://api.test/api/v1/inventory/serials/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] })),
+    http.get('http://api.test/api/v1/inventory/suppliers/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] })),
+    http.get('http://api.test/api/v1/purchases/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] })),
+    http.get('http://api.test/api/v1/inventory/transfers/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] })),
+    http.get('http://api.test/api/v1/inventory/products/product-1/variants/', () =>
+      HttpResponse.json([])),
     http.get(
       'http://api.test/api/v1/inventory/documents/document-1/download/',
       () =>
@@ -137,16 +153,39 @@ describe('InventoryPage', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  test('abre en Catálogo y navega a Existencias', async () => {
+    useInventoryHandlers();
+    renderInventory(['inventory.read', 'inventory.write']);
+
+    expect(await screen.findByRole('tab', { name: 'Catálogo' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Existencias' }));
+    expect(screen.getByRole('tabpanel', { name: 'Existencias' })).toBeInTheDocument();
+  });
+
+  test('abre la pestaña Lotes con el resumen de vencimientos', async () => {
+    useInventoryHandlers();
+    renderInventory();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Lotes' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Lotes' });
+    expect(await within(panel).findByText('Por vencer (30 días)')).toBeInTheDocument();
+    expect(within(panel).getByPlaceholderText('Buscar número de serie')).toBeInTheDocument();
+  });
+
   test('lista los objetos activos de la empresa', async () => {
     const urls: string[] = [];
     useInventoryHandlers(urls);
     renderInventory();
+    await userEvent.click(screen.getByRole('tab', { name: 'Objetos' }));
 
     const objects = screen.getByRole('tabpanel', { name: 'Objetos' });
     expect(await within(objects).findByText('Máquina de corte')).toBeInTheDocument();
     expect(within(objects).getByText('ACT-1A2B3C4D')).toBeInTheDocument();
     expect(within(objects).getByText('Paula Rojas')).toBeInTheDocument();
-    expect(urls[0]).toContain('kind=asset');
+    expect(urls.some((url) => url.includes('kind=asset'))).toBe(true);
     expect(urls[0]).toContain('active=true');
   });
 
@@ -156,6 +195,7 @@ describe('InventoryPage', () => {
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => {});
     renderInventory();
+    await userEvent.click(screen.getByRole('tab', { name: 'Objetos' }));
     await within(screen.getByRole('tabpanel', { name: 'Objetos' })).findByText(
       'Máquina de corte',
     );
@@ -175,6 +215,7 @@ describe('InventoryPage', () => {
     const urls: string[] = [];
     useInventoryHandlers(urls);
     renderInventory();
+    await userEvent.click(screen.getByRole('tab', { name: 'Objetos' }));
     await within(screen.getByRole('tabpanel', { name: 'Objetos' })).findByText(
       'Máquina de corte',
     );
@@ -197,6 +238,15 @@ describe('InventoryPage', () => {
     await userEvent.click(within(pagination).getByRole('button', { name: 'Siguiente' }));
 
     await waitFor(() => expect(urls.at(-1)).toContain('page=2'));
+  });
+
+  test('abre las pestañas Compras y Traspasos', async () => {
+    useInventoryHandlers();
+    renderInventory(['inventory.read', 'purchases.read', 'purchases.write']);
+    expect(screen.getByRole('tab', { name: 'Compras' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Traspasos' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Compras' }));
+    expect(await screen.findByText('Sin compras')).toBeInTheDocument();
   });
 
   test('sin permiso no consulta ni muestra datos', async () => {

@@ -147,6 +147,32 @@ class MobileNotificationTests(BillingScenarioMixin, TestCase):
         )
         self.assertIn(product.sku, message.body)
 
+    def test_low_stock_push_uses_min_stock_when_defined(self):
+        warehouse = Warehouse.objects.create(
+            company=self.company, name="Bodega mínimos", code="BMIN",
+        )
+        product = Product.objects.create(
+            company=self.company, sku="SKU-MIN", name="Tinte",
+            reorder_point=Decimal("0"), min_stock=Decimal("1"),
+            cost=Decimal("100"), price=Decimal("200"),
+        )
+        from apps.inventory.models import StockBalance
+
+        StockBalance.objects.create(
+            company=self.company, warehouse=warehouse, product=product,
+            quantity=Decimal("5"), average_cost=Decimal("100"),
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            create_manual_movement(
+                company=self.company, warehouse=warehouse, product=product,
+                kind="exit", quantity=Decimal("4"), actor=self.owner,
+            )
+
+        message = PushMessage.objects.get(
+            company=self.company, kind=PushMessage.Kind.LOW_STOCK,
+        )
+        self.assertIn("SKU-MIN", message.body)
+
     def test_push_delivery_marks_skipped_without_devices(self):
         message = enqueue_push(
             company=self.company, user=self.owner, kind=PushMessage.Kind.SYSTEM,

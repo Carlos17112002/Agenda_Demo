@@ -155,6 +155,29 @@ class MobileSyncTests(BillingScenarioMixin, TestCase):
         self.assertEqual(movements.status_code, 200, getattr(movements, "data", None))
         self.assertEqual(movements.data["results"], [])
 
+    def test_variant_stock_rows_are_tenant_scoped(self):
+        from apps.inventory.models import ProductVariant
+
+        warehouse = Warehouse.objects.create(company=self.company, name="Bod", code="BD2")
+        product = Product.objects.create(
+            company=self.company, sku="SKU-1", name="Producto",
+            cost=Decimal("100"), price=Decimal("200"),
+        )
+        variant = ProductVariant.objects.create(
+            company=self.company, product=product, sku="SKU-1-V", name="Variante",
+        )
+        self.client.post("/api/v1/inventory/movements/", {
+            "warehouse": str(warehouse.id), "product": str(product.id),
+            "variant": str(variant.id), "kind": "entry", "quantity": "2",
+        }, format="json")
+
+        response = self.client.get("/api/v1/mobile/sync/stock/")
+
+        self.assertEqual(response.status_code, 200, getattr(response, "data", None))
+        row = response.data["results"][0]
+        self.assertEqual(row["variant"], str(variant.id))
+        self.assertEqual(row["available"], "2.000")
+
     def test_unknown_sync_resource_returns_not_found(self):
         response = self.client.get("/api/v1/mobile/sync/unknown/")
 

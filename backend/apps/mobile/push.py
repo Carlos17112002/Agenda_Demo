@@ -129,7 +129,8 @@ def push_booking_event(booking, kind):
 
 def push_low_stock_event(movement):
     product = movement.product
-    if not product.reorder_point or movement.balance_after > product.reorder_point:
+    threshold = product.stock_alert_threshold
+    if not threshold or movement.balance_after > threshold:
         return
     recipients = (
         movement.company.memberships
@@ -137,17 +138,21 @@ def push_low_stock_event(movement):
         .select_related("user")
         .order_by("user_id")
     )
+    variant = movement.variant
+    label = f"{product.name} · {variant.name}" if variant is not None else product.name
     data = {
         "type": PushMessage.Kind.LOW_STOCK,
         "product_id": str(product.id),
+        "variant_id": str(variant.id) if variant is not None else None,
         "warehouse_id": str(movement.warehouse_id),
         "balance": str(movement.balance_after),
-        "reorder_point": str(product.reorder_point),
+        "reorder_point": str(threshold),
     }
-    title = f"Stock bajo · {product.name}"
+    title = f"Stock bajo · {label}"
     body = (
-        f"{product.sku} quedó en {movement.balance_after} unidades en "
-        f"{movement.warehouse.name} (mínimo {product.reorder_point})."
+        f"{variant.sku if variant is not None else product.sku} quedó en "
+        f"{movement.balance_after} unidades en {movement.warehouse.name} "
+        f"(mínimo {threshold})."
     )
     for membership in recipients:
         if not has_tenant_permission(membership, "inventory.write"):

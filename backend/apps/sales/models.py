@@ -160,6 +160,23 @@ class Sale(TenantScopedModel):
     def balance(self):
         return self.total - self.paid_total
 
+    @property
+    def tax_breakdown(self):
+        base = Decimal("0")
+        tax = Decimal("0")
+        for line in self.lines.all():
+            rate = line.product.tax_rate if line.product_id else Decimal("0")
+            line_total = line.line_total
+            line_base = (
+                line_total / (Decimal("1") + rate / Decimal("100"))
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            base += line_base
+            tax += line_total - line_base
+        return {
+            "base": base.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            "tax": tax.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        }
+
 
 class SaleLine(TenantScopedModel):
     class Kind(models.TextChoices):
@@ -173,6 +190,11 @@ class SaleLine(TenantScopedModel):
         "inventory.Product", null=True, blank=True,
         on_delete=models.PROTECT, related_name="sale_lines",
     )
+    variant = models.ForeignKey(
+        "inventory.ProductVariant", null=True, blank=True,
+        on_delete=models.PROTECT, related_name="sale_lines",
+    )
+    variant_name = models.CharField(max_length=160, blank=True)
     service = models.ForeignKey(
         "catalog.Service", null=True, blank=True,
         on_delete=models.PROTECT, related_name="sale_lines",
@@ -183,6 +205,13 @@ class SaleLine(TenantScopedModel):
     unit_price = models.DecimalField(max_digits=14, decimal_places=2)
     # Weighted-average cost captured on completion, used by margin reports.
     unit_cost = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0"))
+    # Serial numbers traced to this line; empty for products without traceability.
+    serials = models.JSONField(default=list, blank=True)
+    # Explicit batch sold, when the operator picks one instead of FEFO.
+    batch = models.ForeignKey(
+        "inventory.StockBatch", null=True, blank=True,
+        on_delete=models.PROTECT, related_name="sale_lines",
+    )
 
     class Meta:
         ordering = ["created_at"]
@@ -199,8 +228,13 @@ class SaleLine(TenantScopedModel):
             models.CheckConstraint(condition=Q(unit_price__gte=0), name="sale_line_price_not_negative"),
             models.CheckConstraint(condition=Q(unit_cost__gte=0), name="sale_line_cost_not_negative"),
             models.UniqueConstraint(
-                fields=["sale", "product"], condition=Q(product__isnull=False),
-                name="unique_product_per_sale",
+                fields=["sale", "product"],
+                condition=Q(product__isnull=False, variant__isnull=True),
+                name="unique_product_without_variant_per_sale",
+            ),
+            models.UniqueConstraint(
+                fields=["sale", "variant"], condition=Q(variant__isnull=False),
+                name="unique_variant_per_sale",
             ),
             models.UniqueConstraint(
                 fields=["sale", "service"], condition=Q(service__isnull=False),

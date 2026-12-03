@@ -13,7 +13,7 @@ class InventoryMobileTests(InventoryScenarioMixin, APITestCase):
     def test_bootstrap_includes_inventory_resources(self):
         response = self.client.get("/api/v1/mobile/bootstrap/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        for resource in ("categories", "suppliers", "documents", "products"):
+        for resource in ("categories", "suppliers", "documents", "products", "product_variants"):
             self.assertIn(resource, response.data["sync_resources"])
 
     def test_documents_sync_is_tenant_scoped(self):
@@ -72,3 +72,35 @@ class InventoryMobileTests(InventoryScenarioMixin, APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["results"][0]["status"], "applied")
         self.assertFalse(Document.objects.filter(pk=document.id).exists())
+
+    def test_variants_sync_and_movement_with_variant(self):
+        from decimal import Decimal
+
+        from apps.inventory.models import ProductVariant, StockBalance
+
+        variant = ProductVariant.objects.create(
+            company=self.company, product=self.product, sku="VAR-1", name="Rubio / M",
+        )
+        synced = self.client.get("/api/v1/mobile/sync/product_variants/")
+        self.assertEqual(synced.status_code, status.HTTP_200_OK)
+        self.assertEqual([row["sku"] for row in synced.data["results"]], ["VAR-1"])
+
+        response = self.client.post("/api/v1/mobile/operations/", {
+            "operations": [{
+                "client_id": "33333333-3333-4333-8333-333333333333",
+                "type": "inventory.movement",
+                "payload": {
+                    "warehouse": str(self.warehouse.id), "product": str(self.product.id),
+                    "variant": str(variant.id), "kind": "entry", "quantity": "2",
+                },
+            }],
+        }, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["results"][0]["status"], "applied")
+        self.assertEqual(
+            response.data["results"][0]["data"]["variant"], str(variant.id),
+        )
+        self.assertEqual(
+            StockBalance.objects.get(variant=variant).quantity, Decimal("2"),
+        )
