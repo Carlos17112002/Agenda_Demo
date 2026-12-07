@@ -1,18 +1,28 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
 
 import { AuthContext } from '../auth/AuthProvider';
 import { ConsentProvider } from '../consent/ConsentProvider';
 import { writeConsent } from '../consent/consentStore';
+import { server } from '../test/server';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { makeAuthValue, makeBootstrap, makeCompany } from '../test/factories';
 import { AppLayout } from './AppLayout';
 
 function renderLayout(auth = makeAuthValue()) {
   writeConsent(true);
+  server.use(
+    http.get('*/api/v1/services/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
+    ),
+    http.get('*/api/v1/workers/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
+    ),
+  );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <AuthContext.Provider value={auth}>
@@ -35,6 +45,13 @@ function renderLayout(auth = makeAuthValue()) {
 }
 
 describe('AppLayout', () => {
+  test('muestra la guía de puesta en marcha al propietario en su inicio', async () => {
+    renderLayout();
+
+    expect(await screen.findByText('Completa la configuración inicial')).toBeInTheDocument();
+    expect(await screen.findByText('Añade un servicio')).toBeInTheDocument();
+  });
+
   test('muestra solo las secciones permitidas y el usuario', () => {
     renderLayout(makeAuthValue({ can: (permission) => permission !== 'reports.read' }));
     expect(screen.getByRole('link', { name: 'Agenda' })).toBeInTheDocument();

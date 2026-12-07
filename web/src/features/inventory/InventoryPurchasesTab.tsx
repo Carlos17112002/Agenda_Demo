@@ -23,12 +23,13 @@ const STATUS_LABELS: Record<PurchaseStatus, string> = {
   received: 'Recibida', canceled: 'Cancelada',
 };
 const PAYMENT_LABELS: Record<PaymentStatus, string> = {
-  pending: 'Pendiente', partial: 'Abonada', paid: 'Pagada',
+  pending: 'Pendiente', partial: 'Abonada', paid: 'Pagada', credit: 'Crédito a favor',
 };
 const PAYMENT_CLASS: Record<PaymentStatus, string> = {
   pending: 'bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
   partial: 'bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
   paid: 'bg-success-soft text-success',
+  credit: 'bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
 };
 const METHODS = [
   ['transfer', 'Transferencia'], ['cash', 'Efectivo'], ['card', 'Tarjeta'],
@@ -54,6 +55,7 @@ export function InventoryPurchasesTab() {
   const [creating, setCreating] = useState(false);
   const [receiving, setReceiving] = useState<PurchaseOrder | null>(null);
   const [paying, setPaying] = useState<PurchaseOrder | null>(null);
+  const [returning, setReturning] = useState<PurchaseOrder | null>(null);
   const [error, setError] = useState('');
 
   const params = {
@@ -156,6 +158,7 @@ export function InventoryPurchasesTab() {
                 <th className="px-3 py-2 text-right">Total</th>
                 <th className="px-3 py-2 text-right">Pagado</th>
                 <th className="px-3 py-2 text-right">Saldo</th>
+                <th className="px-3 py-2 text-right">Crédito</th>
                 <th className="px-3 py-2">Pago</th>
                 <th className="px-3 py-2">Vence</th>
                 <th className="px-3 py-2">Acciones</th>
@@ -170,6 +173,7 @@ export function InventoryPurchasesTab() {
                   <td className="px-3 py-2 text-right">{formatMoney(order.total)}</td>
                   <td className="px-3 py-2 text-right">{formatMoney(order.paid_amount)}</td>
                   <td className="px-3 py-2 text-right">{formatMoney(order.balance_due)}</td>
+                  <td className="px-3 py-2 text-right">{formatMoney(order.supplier_credit)}</td>
                   <td className="px-3 py-2"><StatusBadge order={order} /></td>
                   <td className="px-3 py-2">{order.due_date ? formatDateLabel(order.due_date) : '—'}</td>
                   <td className="px-3 py-2">
@@ -184,7 +188,12 @@ export function InventoryPurchasesTab() {
                           Recibir
                         </Button>
                       ) : null}
-                      {canWrite && order.status !== 'canceled' ? (
+                      {canWrite && order.lines.some((line) => Number(line.returnable_quantity) > 0) ? (
+                        <Button variant="secondary" type="button" onClick={() => setReturning(order)}>
+                          Devolver
+                        </Button>
+                      ) : null}
+                      {canWrite && order.status !== 'canceled' && Number(order.balance_due) > 0 ? (
                         <Button variant="secondary" type="button" onClick={() => setPaying(order)}>
                           Pagar
                         </Button>
@@ -215,6 +224,11 @@ export function InventoryPurchasesTab() {
         onClose={() => setPaying(null)}
         onDone={() => { setPaying(null); refresh(); }}
       />
+      <SupplierReturnDialog
+        order={returning}
+        onClose={() => setReturning(null)}
+        onDone={() => { setReturning(null); refresh(); }}
+      />
       <CreatePurchaseDialog
         open={creating}
         onClose={() => setCreating(false)}
@@ -224,6 +238,105 @@ export function InventoryPurchasesTab() {
         products={productsQuery.data?.results ?? []}
       />
     </div>
+  );
+}
+
+function SupplierReturnDialog({ order, onClose, onDone }: {
+  order: PurchaseOrder | null; onClose: () => void; onDone: () => void;
+}) {
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [batches, setBatches] = useState<Record<string, string>>({});
+  const [serials, setSerials] = useState<Record<string, string[]>>({});
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const returnable = order?.lines.filter((line) => Number(line.returnable_quantity) > 0) ?? [];
+
+  const submit = () => {
+    if (!order) return;
+    const lines = [];
+    for (const line of returnable) {
+      const selectedSerials = serials[line.id] ?? [];
+      const quantity = line.track_serials ? String(selectedSerials.length) : (quantities[line.id] ?? '');
+      if (Number(quantity) <= 0) continue;
+      if (Number(quantity) > Number(line.returnable_quantity)) {
+        setError(`No devuelvas más unidades que las recibidas de ${line.product_sku}.`);
+        return;
+      }
+      if (line.track_batches && !batches[line.id]) {
+        setError(`Selecciona el lote recibido de ${line.product_sku}.`);
+        return;
+      }
+      const batch = line.return_batches.find((item) => item.id === batches[line.id]);
+      if (batch && Number(quantity) > Number(batch.returnable_quantity)) {
+        setError(`El lote ${batch.lot_code} no tiene esa cantidad disponible para devolución.`);
+        return;
+      }
+      lines.push({
+        purchase_line: line.id, quantity,
+        ...(line.track_batches ? { batch: batches[line.id] } : {}),
+        ...(line.track_serials ? { serials: selectedSerials } : {}),
+      });
+    }
+    if (!reason.trim() || lines.length === 0) {
+      setError('Indica el motivo y al menos una cantidad o serie que devolver.');
+      return;
+    }
+    purchasesApi.returnGoods(order.id, { reason: reason.trim(), lines })
+      .then(onDone)
+      .catch((cause: Error) => setError(cause.message));
+  };
+
+  return (
+    <Dialog open={Boolean(order)} onOpenChange={(value) => { if (!value) onClose(); }}
+      title={order ? `Devolver a proveedor · ${order.number}` : 'Devolver a proveedor'} wide
+      description="La devolución se descuenta del inventario y del saldo neto de la orden."
+      footer={<div className="flex justify-end gap-2">
+        <Button variant="ghost" type="button" onClick={onClose}>Cerrar</Button>
+        <Button type="button" onClick={submit}>Registrar devolución</Button>
+      </div>}>
+      <div className="space-y-3">
+        {error ? <ErrorBanner message={error} /> : null}
+        {returnable.map((line) => (
+          <div key={line.id} className="space-y-2 rounded-card border border-line p-3">
+            <p className="text-sm font-semibold text-ink">{line.product_name} · recibido disponible {formatQuantity(line.returnable_quantity)}</p>
+            {line.track_serials ? (
+              <Field label="Series devueltas" htmlFor={`supplier-return-serials-${line.id}`}>
+                <Select id={`supplier-return-serials-${line.id}`} multiple size={Math.min(5, Math.max(2, line.return_serials.length))}
+                  value={serials[line.id] ?? []}
+                  onChange={(event) => setSerials((current) => ({
+                    ...current, [line.id]: Array.from(event.target.selectedOptions, (option) => option.value),
+                  }))}>
+                  {line.return_serials.map((serial) => <option key={serial} value={serial}>{serial}</option>)}
+                </Select>
+              </Field>
+            ) : (
+              <Field label="Cantidad" htmlFor={`supplier-return-quantity-${line.id}`}>
+                <Input id={`supplier-return-quantity-${line.id}`} type="number" min="0.001" step="0.001"
+                  max={line.returnable_quantity} value={quantities[line.id] ?? ''}
+                  onChange={(event) => setQuantities((current) => ({ ...current, [line.id]: event.target.value }))} />
+              </Field>
+            )}
+            {line.track_batches ? (
+              <Field label="Lote" htmlFor={`supplier-return-batch-${line.id}`}>
+                <Select id={`supplier-return-batch-${line.id}`} value={batches[line.id] ?? ''}
+                  onChange={(event) => setBatches((current) => ({ ...current, [line.id]: event.target.value }))}>
+                  <option value="">Selecciona lote</option>
+                  {line.return_batches.map((batch) => <option key={batch.id} value={batch.id}>
+                    {batch.lot_code} · disponible {formatQuantity(batch.returnable_quantity)}
+                  </option>)}
+                </Select>
+              </Field>
+            ) : null}
+          </div>
+        ))}
+        <Field label="Motivo obligatorio" htmlFor="supplier-return-reason">
+          <Textarea id="supplier-return-reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={240} />
+        </Field>
+        {order?.supplier_credit && Number(order.supplier_credit) > 0 ? (
+          <p className="text-sm text-muted">Crédito actual a favor: {formatMoney(order.supplier_credit)}</p>
+        ) : null}
+      </div>
+    </Dialog>
   );
 }
 

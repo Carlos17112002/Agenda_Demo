@@ -1,4 +1,4 @@
-import { createBrowserRouter, type RouteObject } from 'react-router-dom';
+import { createBrowserRouter, Outlet, type RouteObject } from 'react-router-dom';
 
 import { CompanyChooserPage } from '../features/companies/CompanyChooserPage';
 import { LoginPage } from '../features/auth/LoginPage';
@@ -33,6 +33,7 @@ import {
   RequireSaasAdmin,
 } from './guards';
 import { HomeRedirect } from './HomeRedirect';
+import { RouteErrorPage } from './RouteErrorPage';
 
 export const routeObjects: RouteObject[] = [
   { path: '/precios', element: <PublicPricingPage /> },
@@ -175,9 +176,16 @@ export const routeObjects: RouteObject[] = [
         ),
       },
       { path: 'sin-acceso', element: <AccessDeniedPage /> },
-      { path: '*', element: <NotFoundPage /> },
     ],
   },
+  { path: '*', element: <NotFoundPage /> },
 ];
 
-export const router = createBrowserRouter(routeObjects);
+export const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <Outlet />,
+    errorElement: <RouteErrorPage />,
+    children: routeObjects,
+  },
+]);

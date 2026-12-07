@@ -3,7 +3,7 @@ from rest_framework import serializers
 from apps.identity.models import Membership
 from apps.tenancy.models import Branch
 from apps.tenancy.serializers import TenantOwnedSerializer, request_tenant
-from .models import BlockedSlot, Break, TimeOff, WorkerProfile, WorkingHours
+from .models import BranchClosure, BlockedSlot, Break, TimeOff, WorkerProfile, WorkingHours
 
 
 class WorkerProfileSerializer(TenantOwnedSerializer):
@@ -151,4 +151,33 @@ class BlockedSlotSerializer(TenantOwnedSerializer):
             raise serializers.ValidationError({"branch": "La sucursal debe pertenecer a la empresa activa."})
         if starts_at and ends_at and ends_at <= starts_at:
             raise serializers.ValidationError({"ends_at": "El término debe ser posterior al inicio."})
+        return attrs
+
+
+class BranchClosureSerializer(TenantOwnedSerializer):
+    branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all())
+
+    class Meta:
+        model = BranchClosure
+        fields = ["id", "company", "branch", "starts_at", "ends_at", "reason",
+                  "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        tenant = request_tenant(self.context["request"])
+        branch = attrs.get("branch", getattr(self.instance, "branch", None))
+        starts_at = attrs.get("starts_at", getattr(self.instance, "starts_at", None))
+        ends_at = attrs.get("ends_at", getattr(self.instance, "ends_at", None))
+        if branch and branch.company_id != tenant.id:
+            raise serializers.ValidationError({"branch": "La sucursal debe pertenecer a la empresa activa."})
+        if starts_at and ends_at and ends_at <= starts_at:
+            raise serializers.ValidationError({"ends_at": "El término debe ser posterior al inicio."})
+        if branch and starts_at and ends_at:
+            overlaps = BranchClosure.objects.filter(
+                company=tenant, branch=branch, starts_at__lt=ends_at, ends_at__gt=starts_at,
+            )
+            if self.instance:
+                overlaps = overlaps.exclude(pk=self.instance.pk)
+            if overlaps.exists():
+                raise serializers.ValidationError("El cierre se superpone con otro cierre de la sucursal.")
         return attrs

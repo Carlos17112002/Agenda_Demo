@@ -74,6 +74,45 @@ class InventoryCatalogTests(InventoryScenarioMixin, APITestCase):
         supplier.refresh_from_db()
         self.assertFalse(supplier.active)
 
+    def test_category_hierarchy_is_tenant_scoped_and_prevents_cycles(self):
+        root_response = self.client.post("/api/v1/inventory/categories/", {
+            "name": "Cuidado personal", "description": "", "parent": None,
+        }, format="json")
+        self.assertEqual(root_response.status_code, status.HTTP_201_CREATED, root_response.data)
+        root_id = root_response.data["id"]
+        child_response = self.client.post("/api/v1/inventory/categories/", {
+            "name": "Capilar", "description": "", "parent": root_id,
+        }, format="json")
+        self.assertEqual(child_response.status_code, status.HTTP_201_CREATED, child_response.data)
+        self.assertEqual(child_response.data["parent_name"], "Cuidado personal")
+        blocked_delete = self.client.delete(f"/api/v1/inventory/categories/{root_id}/")
+        self.assertEqual(blocked_delete.status_code, status.HTTP_400_BAD_REQUEST)
+
+        product_response = self.client.post("/api/v1/inventory/products/", {
+            "sku": "SKU-CAP", "name": "Máscara", "category": child_response.data["id"],
+        }, format="json")
+        self.assertEqual(product_response.status_code, status.HTTP_201_CREATED, product_response.data)
+        self.assertEqual(product_response.data["category_path"], "Cuidado personal / Capilar")
+
+        blocked_category_delete = self.client.delete(f"/api/v1/inventory/categories/{child_response.data['id']}/")
+        self.assertEqual(blocked_category_delete.status_code, status.HTTP_400_BAD_REQUEST)
+
+        cycle = self.client.patch(f"/api/v1/inventory/categories/{root_id}/", {
+            "parent": child_response.data["id"],
+        }, format="json")
+        self.assertEqual(cycle.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("parent", cycle.data)
+
+        foreign = self.foreign_objects("category-foreign")
+        foreign_parent = self.category.__class__.objects.create(
+            company=foreign["company"], name="Externa",
+        )
+        foreign_response = self.client.post("/api/v1/inventory/categories/", {
+            "name": "Subcategoría externa", "parent": str(foreign_parent.id),
+        }, format="json")
+        self.assertEqual(foreign_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("parent", foreign_response.data)
+
 
 class InventoryLedgerTests(InventoryScenarioMixin, APITestCase):
     def setUp(self):

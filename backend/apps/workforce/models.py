@@ -115,3 +115,23 @@ class BlockedSlot(TenantScopedModel):
 
     def __str__(self):
         return f"{self.worker} bloqueo {self.starts_at:%Y-%m-%d %H:%M}"
+
+
+class BranchClosure(TenantScopedModel):
+    """One-off branch-wide closure, including holidays and exceptional hours."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey(Branch, on_delete=models.CASCADE, related_name="closures")
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    reason = models.CharField(max_length=240, blank=True)
+
+    class Meta:
+        ordering = ["starts_at"]
+        indexes = [models.Index(fields=["company", "branch", "starts_at"])]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(ends_at__gt=models.F("starts_at")), name="branch_closure_end_after_start"),
+        ]
+
+    def __str__(self):
+        return f"{self.branch} cierre {self.starts_at:%Y-%m-%d %H:%M}"

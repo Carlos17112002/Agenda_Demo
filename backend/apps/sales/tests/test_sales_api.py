@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from apps.audit.models import AuditEvent
 from apps.identity.models import Membership, PermissionGrant
-from apps.inventory.models import InventoryMovement, StockBalance
+from apps.inventory.models import InventoryMovement, Product, StockBalance, StockBatch, StockSerial
 from apps.sales.models import PaymentRecord, Sale, SaleLine
 from apps.tenancy.models import Branch
 
@@ -145,6 +145,105 @@ class SaleApiTests(SalesScenarioMixin, TestCase):
         response = self.client.post(f"/api/v1/sales/{sale['id']}/cancel/", {}, format="json")
         self.assertEqual(response.status_code, 409, response.data)
         self.assertEqual(Sale.objects.get(pk=sale["id"]).status, Sale.Status.COMPLETED)
+
+    def test_partial_customer_return_is_linked_and_cannot_exceed_sold_quantity(self):
+        sale = self.create_sale(lines=[{"product": str(self.product.id), "quantity": "2"}]).data
+        self.complete_transfer(sale["id"], "4000")
+        line = SaleLine.objects.get(sale_id=sale["id"])
+        url = f"/api/v1/sales/{sale['id']}/returns/"
+
+        response = self.client.post(url, {
+            "reason": "Producto sin abrir",
+            "lines": [{"sale_line": str(line.id), "quantity": "1"}],
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(str(response.data["sale"]), sale["id"])
+        self.assertEqual(response.data["lines"][0]["quantity"], "1.000")
+        movement = InventoryMovement.objects.get(kind=InventoryMovement.Kind.CUSTOMER_RETURN)
+        self.assertEqual(movement.reference_type, "customer_return")
+        self.assertEqual(movement.reference_id, response.data["id"])
+        self.assertEqual(movement.direction, InventoryMovement.Direction.IN)
+        detail = self.client.get(f"/api/v1/sales/{sale['id']}/")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(len(detail.data["inventory_returns"]), 1)
+        self.assertEqual(detail.data["inventory_returns"][0]["reason"], "Producto sin abrir")
+        self.assertEqual(StockBalance.objects.get(
+            company=self.company, warehouse=self.warehouse, product=self.product,
+        ).quantity, Decimal("9"))
+
+        response = self.client.post(url, {
+            "reason": "Segundo producto",
+            "lines": [{"sale_line": str(line.id), "quantity": "1"}],
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        over = self.client.post(url, {
+            "reason": "Exceso", "lines": [{"sale_line": str(line.id), "quantity": "0.001"}],
+        }, format="json")
+        self.assertEqual(over.status_code, 400)
+
+        other_sale = self.create_sale(lines=[{"product": str(self.product.id), "quantity": "1"}]).data
+        self.complete_transfer(other_sale["id"], "2000")
+        other_line = SaleLine.objects.get(sale_id=other_sale["id"])
+        foreign_line = self.client.post(url, {
+            "reason": "Línea ajena", "lines": [{"sale_line": str(other_line.id), "quantity": "1"}],
+        }, format="json")
+        self.assertEqual(foreign_line.status_code, 400)
+
+    def test_customer_return_restores_sold_serial(self):
+        serial_product = Product.objects.create(
+            company=self.company, sku="SKU-SER", name="Equipo serializado",
+            cost=Decimal("5000"), price=Decimal("8000"), track_serials=True,
+        )
+        entered = self.client.post("/api/v1/inventory/movements/", {
+            "warehouse": str(self.warehouse.id), "product": str(serial_product.id),
+            "kind": "entry", "quantity": "1", "unit_cost": "5000", "serials": ["SER-RET-1"],
+        }, format="json")
+        self.assertEqual(entered.status_code, 201, entered.data)
+        sale = self.create_sale(lines=[{
+            "product": str(serial_product.id), "quantity": "1", "serials": ["SER-RET-1"],
+        }]).data
+        self.complete_transfer(sale["id"], sale["total"])
+        line = SaleLine.objects.get(sale_id=sale["id"])
+
+        response = self.client.post(f"/api/v1/sales/{sale['id']}/returns/", {
+            "reason": "Equipo inspeccionado",
+            "lines": [{"sale_line": str(line.id), "quantity": "1", "serials": ["SER-RET-1"]}],
+        }, format="json")
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(
+            StockSerial.objects.get(serial="SER-RET-1").status, StockSerial.Status.IN_STOCK,
+        )
+        self.assertEqual(InventoryMovement.objects.filter(
+            kind=InventoryMovement.Kind.CUSTOMER_RETURN,
+        ).count(), 1)
+
+    def test_customer_return_restores_quantity_to_original_batch(self):
+        lot_product = Product.objects.create(
+            company=self.company, sku="SKU-LOT-RET", name="Crema por lote",
+            cost=Decimal("1000"), price=Decimal("2000"), track_batches=True,
+        )
+        entered = self.client.post("/api/v1/inventory/movements/", {
+            "warehouse": str(self.warehouse.id), "product": str(lot_product.id),
+            "kind": "entry", "quantity": "2", "unit_cost": "1000",
+            "lot_code": "LOT-RET", "expires_on": "2027-12-31",
+        }, format="json")
+        self.assertEqual(entered.status_code, 201, entered.data)
+        batch = StockBatch.objects.get(company=self.company, lot_code="LOT-RET")
+        sale = self.create_sale(lines=[{
+            "product": str(lot_product.id), "quantity": "1", "batch": str(batch.id),
+        }]).data
+        self.complete_transfer(sale["id"], sale["total"])
+        line = SaleLine.objects.get(sale_id=sale["id"])
+
+        response = self.client.post(f"/api/v1/sales/{sale['id']}/returns/", {
+            "reason": "Devolución del mismo lote",
+            "lines": [{"sale_line": str(line.id), "quantity": "1", "batch": str(batch.id)}],
+        }, format="json")
+
+        self.assertEqual(response.status_code, 201, response.data)
+        batch.refresh_from_db()
+        self.assertEqual(batch.quantity, Decimal("2"))
 
     def test_only_drafts_are_editable_and_lines_are_fixed(self):
         sale = self.create_sale().data

@@ -55,6 +55,9 @@ describe('SucursalesPage', () => {
     expect(screen.getByText('PROV')).toBeInTheDocument();
     expect(screen.getByText('Av. Providencia 123')).toBeInTheDocument();
     expect(screen.getByText('Activa')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Te quedan 2 sucursales activas disponibles.',
+    );
   });
 
   test('muestra un estado vacío cuando no hay sucursales', async () => {
@@ -62,6 +65,22 @@ describe('SucursalesPage', () => {
     renderPage();
 
     expect(await screen.findByText('Todavía no hay sucursales.')).toBeInTheDocument();
+  });
+
+  test('muestra la instrucción de pago cuando el servidor responde 402', async () => {
+    server.use(
+      http.get('http://api.test/api/v1/branches/', () =>
+        HttpResponse.json(
+          { detail: 'Registra una tarjeta para seguir usando las sucursales.' },
+          { status: 402 },
+        ),
+      ),
+    );
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Registra una tarjeta para seguir usando las sucursales.',
+    );
   });
 
   test('crea una sucursal y refresca el bootstrap', async () => {

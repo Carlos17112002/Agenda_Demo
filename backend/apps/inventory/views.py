@@ -1,10 +1,12 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+from uuid import UUID
+import csv
 
 from django.db.models import DecimalField, F, OuterRef, Q, Subquery, Sum, UUIDField, Value
 from django.db.models.functions import Coalesce
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import permissions, status
@@ -21,25 +23,29 @@ from apps.tenancy.authentication import resolve_tenant
 from apps.tenancy.permissions import HasTenantContext, HasTenantPermission
 
 from .files import COMPANY_STORAGE_LIMIT_BYTES, sanitize_filename, storage_usage
+from .exports import build_rotation_excel, build_rotation_pdf
 from .models import (
     Category, Document, InventoryMovement, Product, ProductVariant, PurchaseLine, PurchaseOrder,
-    StockBalance, StockBatch, StockSerial, Stocktake, Supplier, SupplierPayment, Transfer,
-    TransferLine, Warehouse,
+    ServiceRecipeItem,
+    StockBalance, StockBatch, StockSerial, Stocktake, Supplier, SupplierPayment,
+    SupplierReturnLine, Transfer, TransferLine, Warehouse,
 )
 from .serializers import (
     AssetPhotoSerializer, CancelSerializer, CategorySerializer, DocumentSerializer,
     DocumentUploadSerializer, InventoryMovementSerializer, ManualMovementSerializer,
-    ProductSerializer, ProductVariantSerializer, PurchaseOrderSerializer,
+    ProductSerializer, ProductVariantSerializer, ServiceRecipeItemSerializer, PurchaseOrderSerializer,
     PurchaseOrderWriteSerializer, PurchaseReceiveSerializer, StockBalanceSerializer,
     StockBatchSerializer, StockSerialSerializer, StocktakeSerializer, StocktakeWriteSerializer,
-    SupplierPaymentInputSerializer, SupplierPaymentSerializer, SupplierSerializer,
+    SupplierPaymentInputSerializer, SupplierPaymentSerializer, SupplierReturnInputSerializer,
+    SupplierReturnSerializer, SupplierSerializer,
     TransferReceiveSerializer, TransferSerializer, TransferWriteSerializer, WarehouseSerializer,
 )
 from .services import (
     approve_transfer, cancel_purchase_order, cancel_stocktake, cancel_transfer,
     complete_stocktake, create_manual_movement, create_purchase_order,
     create_stocktake, create_transfer, dispatch_transfer, receive_purchase_order,
-    receive_transfer, record_supplier_payment, request_transfer, submit_purchase_order,
+    receive_transfer, record_supplier_payment, request_transfer, return_purchase_order,
+    submit_purchase_order,
     update_purchase_order,
 )
 from .storage import private_storage
@@ -67,6 +73,20 @@ def _reason(request):
     serializer = CancelSerializer(data=request.data or {})
     serializer.is_valid(raise_exception=True)
     return serializer.validated_data.get("reason", "")
+
+
+def _inventory_date(value, field):
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError) as error:
+        raise ValidationError({field: "Usa una fecha válida en formato AAAA-MM-DD."}) from error
+
+
+def _safe_csv_text(value):
+    text = str(value or "")
+    return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
 
 class DocumentViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSet):
@@ -175,7 +195,15 @@ class CategoryViewSet(TenantModelViewSet):
     ordering_fields = ["name", "created_at"]
 
     def queryset_for_tenant(self, tenant):
-        return _active(self, Category.objects.filter(company=tenant))
+        return _active(self, Category.objects.filter(company=tenant).select_related("parent"))
+
+    def destroy(self, request, *args, **kwargs):
+        category = self.get_object()
+        if category.subcategories.filter(active=True).exists():
+            raise ValidationError({"detail": "Primero desactiva las subcategorías activas."})
+        if category.products.filter(active=True).exists():
+            raise ValidationError({"detail": "Reasigna o desactiva los productos antes de desactivar la categoría."})
+        return super().destroy(request, *args, **kwargs)
 
 
 class ProductViewSet(TenantModelViewSet):
@@ -338,7 +366,7 @@ class ProductViewSet(TenantModelViewSet):
 
     def queryset_for_tenant(self, tenant):
         queryset = (Product.objects.filter(company=tenant)
-                    .select_related("category", "branch", "assigned_worker", "supplier")
+                    .select_related("category", "category__parent", "branch", "assigned_worker", "supplier")
                     .prefetch_related("variants"))
         category = self.request.query_params.get("category")
         if category:
@@ -401,6 +429,28 @@ class WarehouseViewSet(TenantModelViewSet):
         return _active(self, queryset)
 
 
+class ServiceRecipeItemViewSet(TenantModelViewSet):
+    serializer_class = ServiceRecipeItemSerializer
+    audit_name = "service_recipe_item"
+    permission_map = {**INVENTORY_READ, **INVENTORY_WRITE}
+    ordering_fields = ["service__name", "product__name", "created_at"]
+
+    def queryset_for_tenant(self, tenant):
+        queryset = ServiceRecipeItem.objects.filter(company=tenant).select_related(
+            "service", "branch", "warehouse", "product", "variant",
+        )
+        service = self.request.query_params.get("service")
+        branch = self.request.query_params.get("branch")
+        warehouse = self.request.query_params.get("warehouse")
+        if service:
+            queryset = queryset.filter(service_id=service)
+        if branch:
+            queryset = queryset.filter(Q(branch_id=branch) | Q(branch__isnull=True))
+        if warehouse:
+            queryset = queryset.filter(warehouse_id=warehouse)
+        return queryset
+
+
 class SupplierViewSet(TenantModelViewSet):
     serializer_class = SupplierSerializer
     audit_name = "supplier"
@@ -417,7 +467,7 @@ class StockBalanceViewSet(TenantModelViewSet):
     serializer_class = StockBalanceSerializer
     http_method_names = ["get", "head", "options"]
     permission_map = {
-        **INVENTORY_READ, "valuation": "inventory.read", "create": "inventory.read",
+        **INVENTORY_READ, "valuation": "inventory.read", "rotation": "inventory.read", "create": "inventory.read",
         "update": "inventory.read", "partial_update": "inventory.read", "destroy": "inventory.read",
     }
     search_fields = ["product__name", "product__sku", "warehouse__name"]
@@ -487,6 +537,159 @@ class StockBalanceViewSet(TenantModelViewSet):
             "total_quantity": f"{total_quantity:.3f}",
             "total_value": f"{total_value:.2f}",
         })
+
+    @action(detail=False, methods=["get"])
+    def rotation(self, request):
+        tenant = self.get_tenant()
+        params = request.query_params
+        today = timezone.localdate()
+        date_to = _inventory_date(params.get("date_to"), "date_to") or today
+        date_from = _inventory_date(params.get("date_from"), "date_from") or date_to - timedelta(days=29)
+        if date_from > date_to:
+            raise ValidationError({"date_to": "La fecha final no puede ser anterior a la inicial."})
+        fmt = params.get("fmt") or ""
+        if fmt not in {"", "csv", "excel", "pdf"}:
+            raise ValidationError({"fmt": "Usa csv, excel o pdf para descargar el análisis."})
+        days = (date_to - date_from).days + 1
+
+        warehouse_id = params.get("warehouse")
+        warehouse = None
+        if warehouse_id:
+            try:
+                warehouse = Warehouse.objects.get(pk=UUID(warehouse_id), company=tenant)
+            except (ValueError, Warehouse.DoesNotExist) as error:
+                raise ValidationError({"warehouse": "La bodega no pertenece a la empresa activa."}) from error
+
+        balance_query = StockBalance.objects.filter(company=tenant, product__kind=Product.Kind.STOCK)
+        movement_query = InventoryMovement.objects.filter(
+            company=tenant, product__kind=Product.Kind.STOCK,
+            created_at__date__gte=date_from, created_at__date__lte=date_to,
+        )
+        if warehouse:
+            balance_query = balance_query.filter(warehouse=warehouse)
+            movement_query = movement_query.filter(warehouse=warehouse)
+
+        rows_by_key = {}
+        for balance in balance_query.select_related("warehouse", "product", "variant"):
+            key = (balance.warehouse_id, balance.product_id, balance.variant_id)
+            row = rows_by_key.setdefault(key, {
+                "warehouse": str(balance.warehouse_id), "warehouse_name": balance.warehouse.name,
+                "product": str(balance.product_id), "product_name": balance.product.name,
+                "product_sku": balance.product.sku,
+                "variant": str(balance.variant_id) if balance.variant_id else None,
+                "variant_name": balance.variant.name if balance.variant_id else None,
+                "unit": balance.product.unit,
+                "current_quantity": Decimal("0"), "current_value": Decimal("0"),
+                "net_quantity": Decimal("0"), "consumed_quantity": Decimal("0"),
+            })
+            row["current_quantity"] += balance.quantity
+            row["current_value"] += balance.value
+
+        grouped_movements = movement_query.values(
+            "warehouse_id", "warehouse__name", "product_id", "product__name", "product__sku",
+            "product__unit", "variant_id", "variant__name",
+        ).annotate(
+            inbound=Sum("quantity", filter=Q(direction=InventoryMovement.Direction.IN)),
+            outbound=Sum("quantity", filter=Q(direction=InventoryMovement.Direction.OUT)),
+            consumed=Sum("quantity", filter=Q(
+                direction=InventoryMovement.Direction.OUT,
+                kind__in=[
+                    InventoryMovement.Kind.SALE, InventoryMovement.Kind.SERVICE_CONSUMPTION,
+                    InventoryMovement.Kind.INTERNAL_CONSUMPTION,
+                ],
+            )),
+        )
+        for movement in grouped_movements:
+            key = (movement["warehouse_id"], movement["product_id"], movement["variant_id"])
+            row = rows_by_key.setdefault(key, {
+                "warehouse": str(movement["warehouse_id"]), "warehouse_name": movement["warehouse__name"],
+                "product": str(movement["product_id"]), "product_name": movement["product__name"],
+                "product_sku": movement["product__sku"],
+                "variant": str(movement["variant_id"]) if movement["variant_id"] else None,
+                "variant_name": movement["variant__name"], "unit": movement["product__unit"],
+                "current_quantity": Decimal("0"), "current_value": Decimal("0"),
+                "net_quantity": Decimal("0"), "consumed_quantity": Decimal("0"),
+            })
+            row["net_quantity"] += (movement["inbound"] or Decimal("0")) - (movement["outbound"] or Decimal("0"))
+            row["consumed_quantity"] += movement["consumed"] or Decimal("0")
+
+        output = []
+        totals_by_unit = {}
+        for row in rows_by_key.values():
+            closing = row["current_quantity"]
+            opening = max(Decimal("0"), closing - row["net_quantity"])
+            average = (opening + closing) / Decimal("2")
+            consumed = row["consumed_quantity"]
+            daily = consumed / Decimal(days)
+            turnover = consumed / average if average > 0 else None
+            days_cover = closing / daily if daily > 0 else None
+            unit_total = totals_by_unit.setdefault(row["unit"], {
+                "unit": row["unit"], "consumed": Decimal("0"), "average": Decimal("0"),
+            })
+            unit_total["consumed"] += consumed
+            unit_total["average"] += average
+            output.append({
+                "warehouse": row["warehouse"], "warehouse_name": row["warehouse_name"],
+                "product": row["product"], "product_name": row["product_name"],
+                "product_sku": row["product_sku"], "variant": row["variant"],
+                "variant_name": row["variant_name"], "unit": row["unit"],
+                "opening_quantity": f"{opening:.3f}", "current_quantity": f"{closing:.3f}",
+                "average_quantity": f"{average:.3f}", "consumed_quantity": f"{consumed:.3f}",
+                "daily_average": f"{daily:.3f}",
+                "turnover_ratio": f"{turnover:.3f}" if turnover is not None else None,
+                "days_of_stock": f"{days_cover:.1f}" if days_cover is not None else None,
+                "current_value": f"{row['current_value']:.2f}",
+            })
+        output.sort(key=lambda item: (
+            item["unit"], -Decimal(item["consumed_quantity"]),
+            item["product_name"], item["warehouse_name"],
+        ))
+        unit_summaries = [{
+            "unit": item["unit"], "consumed_quantity": f"{item['consumed']:.3f}",
+            "average_quantity": f"{item['average']:.3f}",
+            "turnover_ratio": f"{item['consumed'] / item['average']:.3f}" if item["average"] else None,
+        } for item in sorted(totals_by_unit.values(), key=lambda entry: entry["unit"])]
+        data = {
+            "date_from": date_from.isoformat(), "date_to": date_to.isoformat(), "days": days,
+            "totals_by_unit": unit_summaries,
+            "results": output,
+        }
+
+        if fmt in {"excel", "pdf"}:
+            if fmt == "excel":
+                content = build_rotation_excel(company=tenant, data=data)
+                content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                extension = "xlsx"
+            else:
+                content = build_rotation_pdf(company=tenant, data=data)
+                content_type = "application/pdf"
+                extension = "pdf"
+            response = HttpResponse(content, content_type=content_type)
+            response["Content-Disposition"] = (
+                f'attachment; filename="rotacion-inventario-{date_from}-{date_to}.{extension}"'
+            )
+            return response
+
+        if fmt == "csv":
+            response = HttpResponse(content_type="text/csv; charset=utf-8")
+            response.write("\ufeff")
+            response["Content-Disposition"] = f'attachment; filename="rotacion-inventario-{date_from}-{date_to}.csv"'
+            writer = csv.writer(response)
+            writer.writerow(["Bodega", "SKU", "Producto", "Variante", "Unidad", "Stock inicial",
+                             "Stock actual", "Stock promedio", "Consumo del período", "Consumo diario",
+                             "Rotación x", "Días de cobertura", "Valor actual"])
+            writer.writerows([
+                [_safe_csv_text(item["warehouse_name"]), _safe_csv_text(item["product_sku"]),
+                 _safe_csv_text(item["product_name"]), _safe_csv_text(item["variant_name"] or ""),
+                 _safe_csv_text(item["unit"]), item["opening_quantity"],
+                 item["current_quantity"], item["average_quantity"], item["consumed_quantity"],
+                 item["daily_average"], item["turnover_ratio"] or "", item["days_of_stock"] or "",
+                 item["current_value"]]
+                for item in output
+            ])
+            return response
+
+        return Response(data)
 
 
 class StockBatchViewSet(TenantModelViewSet):
@@ -606,6 +809,7 @@ class PurchaseOrderViewSet(TenantModelViewSet):
         **PURCHASE_READ, **PURCHASE_WRITE,
         "submit": "purchases.write", "receive": "purchases.write",
         "payments": "purchases.write", "cancel": "purchases.write",
+        "returns": "purchases.write",
     }
     search_fields = ["number", "supplier__name", "notes"]
     ordering_fields = ["created_at", "expected_at", "ordered_at", "status", "number"]
@@ -618,7 +822,11 @@ class PurchaseOrderViewSet(TenantModelViewSet):
     def queryset_for_tenant(self, tenant):
         queryset = (PurchaseOrder.objects.filter(company=tenant)
                     .select_related("supplier", "warehouse", "created_by")
-                    .prefetch_related("lines__product", "payments"))
+                    .prefetch_related(
+                        "lines__product", "lines__supplier_return_lines", "payments",
+                        "supplier_returns__lines__purchase_line__product",
+                        "supplier_returns__lines__batch",
+                    ))
         params = self.request.query_params
         if params.get("status") in PurchaseOrder.Status.values:
             queryset = queryset.filter(status=params["status"])
@@ -640,13 +848,24 @@ class PurchaseOrderViewSet(TenantModelViewSet):
                 .values("total"),
                 output_field=DecimalField(max_digits=18, decimal_places=4),
             ), Decimal("0"))
-            queryset = queryset.annotate(paid_total=paid_total, lines_total=lines_total)
+            returned_total = Coalesce(Subquery(
+                SupplierReturnLine.objects.filter(supplier_return__purchase=OuterRef("pk"))
+                .values("supplier_return__purchase")
+                .annotate(total=Sum(F("quantity") * F("purchase_line__unit_cost")))
+                .values("total"),
+                output_field=DecimalField(max_digits=18, decimal_places=4),
+            ), Decimal("0"))
+            queryset = queryset.annotate(
+                paid_total=paid_total, lines_total=lines_total, returned_total=returned_total,
+            ).annotate(net_total=F("lines_total") - F("returned_total"))
             if payment_status == PurchaseOrder.PaymentStatus.PAID:
-                queryset = queryset.filter(paid_total__gte=F("lines_total"))
+                queryset = queryset.filter(paid_total=F("net_total"))
             elif payment_status == PurchaseOrder.PaymentStatus.PARTIAL:
-                queryset = queryset.filter(paid_total__gt=0, paid_total__lt=F("lines_total"))
+                queryset = queryset.filter(paid_total__gt=0, paid_total__lt=F("net_total"))
+            elif payment_status == PurchaseOrder.PaymentStatus.CREDIT:
+                queryset = queryset.filter(paid_total__gt=F("net_total"))
             else:
-                queryset = queryset.filter(paid_total__lte=0)
+                queryset = queryset.filter(paid_total__lte=0, net_total__gt=0)
         return queryset
 
     def create(self, request, *args, **kwargs):
@@ -685,6 +904,19 @@ class PurchaseOrderViewSet(TenantModelViewSet):
             serials_by_line=request.data.get("serials") or {},
         )
         return Response(PurchaseOrderSerializer(order, context=self.get_serializer_context()).data)
+
+    @action(detail=True, methods=["post"])
+    def returns(self, request, pk=None):
+        serializer = SupplierReturnInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        document = return_purchase_order(
+            order=self.get_object(), actor=request.user, **serializer.validated_data,
+        )
+        document = SupplierReturnSerializer(document).data
+        order = self.get_object()
+        data = PurchaseOrderSerializer(order, context=self.get_serializer_context()).data
+        data["latest_return"] = document
+        return Response(data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"])
     def payments(self, request, pk=None):

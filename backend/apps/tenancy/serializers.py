@@ -3,11 +3,15 @@ from django.core import signing
 from django.utils import timezone
 from PIL import Image
 from rest_framework import serializers
+
 from apps.identity.models import Membership, PermissionGrant
+
 from .branding import booking_url
 from .models import Branch, Company, TenantContext
 from .validators import (
-    RESERVED_COMPANY_SLUGS, validate_company_slug, validate_hex_color,
+    RESERVED_COMPANY_SLUGS,
+    validate_company_slug,
+    validate_hex_color,
     validate_timezone,
 )
 
@@ -169,8 +173,9 @@ def provision_company(*, company_name, slug, email, password, first_name="",
                       source, request=None, actor=None, plan=None, trial_days=None,
                       verified=True):
     from django.db import transaction
-    from apps.identity.models import User
+
     from apps.audit.models import AuditEvent
+    from apps.identity.models import User
     with transaction.atomic():
         company = Company.objects.create(name=company_name, slug=slug)
         user = User.objects.create_user(username=email, email=email, password=password,
@@ -201,7 +206,7 @@ class CompanyRegistrationSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, min_length=12, max_length=128)
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
-    plan = serializers.CharField(required=False, allow_blank=True)
+    plan = serializers.CharField()
     consent = serializers.BooleanField()
 
     def validate_email(self, email):
@@ -218,8 +223,6 @@ class CompanyRegistrationSerializer(serializers.Serializer):
         return validate_new_company_slug(slug) if slug else ""
 
     def validate_plan(self, code):
-        if not code:
-            return None
         from apps.billing.models import Plan
         plan = Plan.objects.filter(code=code, active=True).first()
         if plan is None:
@@ -361,6 +364,19 @@ class BranchSerializer(TenantOwnedSerializer):
                 )
         return attrs
 
+
+class BulkActiveUpdateSerializer(serializers.Serializer):
+    ids = serializers.ListField(
+        child=serializers.UUIDField(), allow_empty=False,
+    )
+    active = serializers.BooleanField()
+
+    def validate_ids(self, ids):
+        if len(ids) != len(set(ids)):
+            raise serializers.ValidationError("No se pueden repetir identificadores.")
+        return ids
+
+
 class PermissionGrantSerializer(serializers.ModelSerializer):
     class Meta:
         model = PermissionGrant
@@ -416,6 +432,7 @@ class VerifyEmailSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         from django.db import transaction
+
         from apps.audit.services import record_event
         from apps.billing.models import Plan
         from apps.billing.services import default_plan, start_subscription
@@ -441,6 +458,7 @@ class ResendVerificationSerializer(serializers.Serializer):
         from apps.audit.models import AuditEvent
         from apps.billing.models import Plan
         from apps.identity.models import User
+
         from .verification import send_verification_email
         user = User.objects.filter(
             email__iexact=validated_data["email"], is_active=False,

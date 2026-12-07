@@ -1,12 +1,15 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import IntegrityError, transaction
+from django.db.models import Sum
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException, ValidationError
 
 from apps.audit.services import record_event
-from apps.inventory.models import InventoryMovement, StockSerial
+from apps.inventory.models import (
+    CustomerReturn, CustomerReturnLine, InventoryMovement, StockSerial,
+)
 from apps.inventory.services import (
     NeedsSerials, ensure_variant, record_consumption, record_movement,
 )
@@ -385,6 +388,106 @@ def cancel_sale(*, sale, actor=None, reason=""):
         record_event(company=current.company, actor=actor, action="sale.canceled",
                      instance=current, metadata={"reason": reason})
     return current
+
+
+def return_sale_items(*, sale, lines, reason, actor=None):
+    """Restock product lines from a completed sale, preserving the source document."""
+    reason = str(reason or "").strip()
+    if not reason:
+        raise ValidationError({"reason": "Indica el motivo de la devolución."})
+    if not lines:
+        raise ValidationError({"lines": "Agrega al menos un producto devuelto."})
+    with transaction.atomic():
+        current = Sale.objects.select_for_update().select_related("company", "warehouse").get(pk=sale.pk)
+        if current.status != Sale.Status.COMPLETED or current.warehouse_id is None:
+            raise InvalidSaleState("Solo se pueden devolver productos de ventas completadas con bodega.")
+        normalized, seen = [], set()
+        for raw in lines:
+            line = SaleLine.objects.select_for_update().select_related(
+                "product", "variant", "batch",
+            ).get(pk=raw["sale_line"].pk)
+            if line.sale_id != current.id or line.kind != SaleLine.Kind.PRODUCT:
+                raise ValidationError({"lines": "Cada línea debe ser un producto de esta venta."})
+            if line.id in seen:
+                raise ValidationError({"lines": "No repitas líneas de venta."})
+            seen.add(line.id)
+            quantity = _decimal(raw["quantity"])
+            already = CustomerReturnLine.objects.filter(
+                company=current.company, sale_line=line,
+            ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+            if quantity <= 0 or already + quantity > line.quantity:
+                raise ValidationError({"quantity": f"La cantidad supera lo pendiente de devolver: {line.description}."})
+            batch = raw.get("batch") or (line.batch if line.product.track_batches else None)
+            if line.product.track_batches:
+                if batch is None or batch.company_id != current.company_id:
+                    raise ValidationError({"batch": f"Selecciona un lote válido para {line.description}."})
+                if batch.product_id != line.product_id or batch.warehouse_id != current.warehouse_id:
+                    raise ValidationError({"batch": "El lote no pertenece al producto/bodega de la venta."})
+                sold = InventoryMovement.objects.filter(
+                    company=current.company, reference_type="sale", reference_id=str(current.id),
+                    product=line.product, variant=line.variant, batch=batch,
+                    direction=InventoryMovement.Direction.OUT,
+                ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+                prior = CustomerReturnLine.objects.filter(
+                    company=current.company, sale_line=line, batch=batch,
+                ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+                if prior + quantity > sold:
+                    raise ValidationError({"quantity": "La cantidad supera lo vendido de ese lote."})
+            elif batch is not None:
+                raise ValidationError({"batch": "Este producto no tiene seguimiento por lote."})
+            serials = [str(item).strip() for item in raw.get("serials", []) if str(item).strip()]
+            if line.product.track_serials:
+                if quantity != int(quantity) or len(serials) != int(quantity):
+                    raise ValidationError({"serials": "Indica una serie por unidad devuelta."})
+                if len(serials) != len(set(serials)) or any(item not in line.serials for item in serials):
+                    raise ValidationError({"serials": "Las series deben pertenecer a esta línea y no repetirse."})
+                found = StockSerial.objects.select_for_update().filter(
+                    company=current.company, serial__in=serials, sale_line=line,
+                    status=StockSerial.Status.SOLD, warehouse=current.warehouse,
+                ).count()
+                if found != len(serials):
+                    raise ValidationError({"serials": "Una serie ya fue devuelta o no está en esta bodega."})
+            elif serials:
+                raise ValidationError({"serials": "El producto no usa números de serie."})
+            normalized.append((line, quantity, batch, serials))
+
+        document = CustomerReturn.objects.create(
+            company=current.company, sale=current, reason=reason[:240], created_by=actor,
+        )
+        movement_ids = []
+        for line, quantity, batch, serials in normalized:
+            CustomerReturnLine.objects.create(
+                company=current.company, customer_return=document, sale_line=line,
+                batch=batch, quantity=quantity, serials=serials,
+            )
+            if serials:
+                serial_rows = StockSerial.objects.select_for_update().filter(
+                    company=current.company, serial__in=serials, sale_line=line,
+                )
+                for serial in serial_rows:
+                    movement = record_movement(
+                        company=current.company, warehouse=current.warehouse, product=line.product,
+                        variant=line.variant, serial=serial, kind=InventoryMovement.Kind.CUSTOMER_RETURN,
+                        direction=InventoryMovement.Direction.IN, quantity=1, unit_cost=line.unit_cost,
+                        reference_type="customer_return", reference_id=document.id,
+                        note=reason, actor=actor,
+                    )
+                    serial.status = StockSerial.Status.IN_STOCK
+                    serial.save(update_fields=["status", "updated_at"])
+                    movement_ids.append(str(movement.id))
+            else:
+                movement = record_movement(
+                    company=current.company, warehouse=current.warehouse, product=line.product,
+                    variant=line.variant, batch=batch, kind=InventoryMovement.Kind.CUSTOMER_RETURN,
+                    direction=InventoryMovement.Direction.IN, quantity=quantity,
+                    unit_cost=line.unit_cost, reference_type="customer_return",
+                    reference_id=document.id, note=reason, actor=actor,
+                )
+                movement_ids.append(str(movement.id))
+        record_event(company=current.company, actor=actor, action="inventory.customer_return",
+                     instance=document, metadata={"sale_id": str(current.id), "reason": reason,
+                                                  "movement_ids": movement_ids})
+    return document
 
 
 def open_cash_session(*, company, branch, opening_amount, notes="", actor=None):

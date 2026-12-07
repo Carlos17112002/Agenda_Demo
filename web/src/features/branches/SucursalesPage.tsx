@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { ApiError } from '../../api/client';
 import { queryKeys } from '../../api/queryKeys';
 import { branchesApi } from '../../api/runtime';
 import type { Branch } from '../../api/types';
@@ -48,6 +49,9 @@ export function SucursalesPage() {
   });
 
   const rows = branchesQuery.data?.results ?? [];
+  const branchLimit = bootstrap?.billing.plan_limits.find(
+    (item) => item.code === 'branches',
+  );
 
   return (
     <section>
@@ -70,12 +74,27 @@ export function SucursalesPage() {
 
       {branchesQuery.error ? (
         <ErrorBanner
-          message="No se pudieron cargar las sucursales."
+          message={
+            branchesQuery.error instanceof ApiError
+              ? branchesQuery.error.message
+              : 'No se pudieron cargar las sucursales.'
+          }
           onRetry={() => void branchesQuery.refetch()}
         />
       ) : null}
 
       {branchesQuery.isPending ? <Skeleton rows={4} /> : null}
+      {branchLimit ? (
+        <p className="mb-4 text-sm text-muted" role="status">
+          {branchLimit.remaining === null
+            ? 'Tu plan no limita las sucursales activas.'
+            : branchLimit.remaining === 0
+              ? `Alcanzaste el límite de ${branchLimit.limit} sucursales activas.`
+              : branchLimit.remaining === 1
+                ? 'Te queda 1 sucursal activa disponible.'
+                : `Te quedan ${branchLimit.remaining} sucursales activas disponibles.`}
+        </p>
+      ) : null}
 
       {!branchesQuery.isPending && rows.length === 0 ? (
         <EmptyState

@@ -1,0 +1,12 @@
+[tool.ruff]
+line-length = 100
+src = ["backend"]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "C4", "S", "TID", "TRY", "DTZ", "RET"]
+ignore = ["E501", "B008"]
+fixable = ["E", "F", "I", "B", "C4", "S", "TID", "TRY", "DTZ", "RET"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apps", "config"]

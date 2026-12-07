@@ -7,6 +7,7 @@ import { InventoryBatchesTab } from './InventoryBatchesTab';
 import { InventoryCatalogTab } from './InventoryCatalogTab';
 import { InventoryFilesTab } from './InventoryFilesTab';
 import { InventoryObjectsTab } from './InventoryObjectsTab';
+import { InventoryRotationTab } from './InventoryRotationTab';
 import { InventoryPurchasesTab } from './InventoryPurchasesTab';
 import { InventoryStockTab } from './InventoryStockTab';
 import { InventoryTransfersTab } from './InventoryTransfersTab';
@@ -14,6 +15,7 @@ import { InventoryTransfersTab } from './InventoryTransfersTab';
 const TABS = [
   { value: 'catalog', label: 'Catálogo' },
   { value: 'stock', label: 'Existencias' },
+  { value: 'rotation', label: 'Rotación y valorización' },
   { value: 'purchases', label: 'Compras' },
   { value: 'transfers', label: 'Traspasos' },
   { value: 'batches', label: 'Lotes' },
@@ -93,6 +95,11 @@ export function InventoryPage() {
           aria-labelledby="inventory-tab-stock"
         >
           <InventoryStockTab />
+        </section>
+      ) : null}
+      {tab === 'rotation' ? (
+        <section role="tabpanel" id="inventory-panel-rotation" aria-labelledby="inventory-tab-rotation">
+          <InventoryRotationTab />
         </section>
       ) : null}
       {tab === 'purchases' ? (

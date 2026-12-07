@@ -6,9 +6,25 @@ from corsheaders.defaults import default_headers
 from datetime import timedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "agenda-local-throttle"}}
+REDIS_URL = os.getenv("REDIS_URL", "").strip()
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "agenda-local-throttle",
+        }
+    }
 if os.getenv("DJANGO_TESTING") == "true":
-    CACHES = {"default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"}}
+    CACHES = {
+        "default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"}
+    }
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "local-development-only-change-me")
 DEBUG = os.getenv("DJANGO_DEBUG", "true").lower() == "true"
 ALLOWED_HOSTS = [host for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if host]
@@ -27,7 +43,7 @@ TRUSTED_PROXY_COUNT = max(int(os.getenv("DJANGO_TRUSTED_PROXY_COUNT", "1")), 0)
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
-    "rest_framework", "rest_framework_simplejwt", "apps.identity", "apps.tenancy", "apps.audit",
+    "rest_framework", "rest_framework_simplejwt", "drf_spectacular", "apps.identity", "apps.tenancy", "apps.audit",
     "rest_framework_simplejwt.token_blacklist",
     "apps.customers", "apps.catalog", "apps.workforce",
     "apps.notifications", "apps.bookings", "apps.inventory", "apps.sales", "apps.reports",
@@ -111,6 +127,34 @@ if os.getenv("DJANGO_TESTING") == "true":
 PUBLIC_BASE_URL = os.getenv("AGENDA_PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Celery (opcional en desarrollo; obligatorio en producción con múltiples workers)
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", REDIS_URL or "redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", CELERY_BROKER_URL)
+CELERY_TASK_ALWAYS_EAGER = os.getenv("CELERY_TASK_ALWAYS_EAGER", "false").lower() == "true"
+CELERY_TASK_EAGER_PROPAGATES = True
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_TIMEZONE = TIME_ZONE
+
+CELERY_BEAT_SCHEDULE = {
+    "send-booking-reminders-every-hour": {
+        "task": "apps.notifications.tasks.send_booking_reminders",
+        "schedule": 3600.0,  # cada hora
+        "options": {"queue": "default"},
+    },
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "AGENDA SaaS API",
+    "DESCRIPTION": "API multiempresa de agendamiento, inventario y gestión comercial.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+    "ENUM_NAME_OVERRIDES": {},
+    "SCHEMA_PATH_PREFIX": r"/api/v1/",
+}
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["apps.tenancy.authentication.TenantJWTAuthentication", "apps.identity.authentication.RevocableJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
@@ -118,8 +162,9 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 50,
     "DEFAULT_FILTER_BACKENDS": ["rest_framework.filters.SearchFilter", "rest_framework.filters.OrderingFilter"],
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle", "rest_framework.throttling.UserRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"anon": "120/minute", "user": "300/minute", "login": "5/minute", "password_reset": "3/hour", "password_reset_confirm": "10/hour", "registration": "5/hour", "email_verification": "10/hour", "resend_verification": "3/hour", "public": "30/minute", "password_change": "10/hour"},
+    "DEFAULT_THROTTLE_RATES": {"anon": "120/minute", "user": "300/minute", "login": "5/minute", "password_reset": "3/hour", "password_reset_confirm": "10/hour", "registration": "5/hour", "email_verification": "10/hour", "resend_verification": "3/hour", "public": "30/minute", "password_change": "10/hour", "mercadopago_webhook": "30/minute", "billing_reconcile": "5/minute"},
     "NUM_PROXIES": int(os.getenv("DJANGO_NUM_PROXIES", "0")) or None,
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 BOOKING_SLOT_STEP_MINUTES = 15
 PUBLIC_RESCHEDULE_CUTOFF_HOURS = int(os.getenv("AGENDA_RESCHEDULE_CUTOFF_HOURS", "2"))
@@ -131,14 +176,19 @@ LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "formatters": {
+        "verbose": {
+            "format": "%(asctime)s %(levelname)s %(name)s %(module)s %(process)d %(thread)d %(message)s",
+        },
         "security": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"},
     },
     "handlers": {
-        "console": {"class": "logging.StreamHandler", "formatter": "security"},
+        "console": {"class": "logging.StreamHandler", "formatter": "verbose"},
     },
     "loggers": {
         "agenda.security": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "django.security": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": True},
+        "agenda": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }
 
@@ -169,3 +219,5 @@ if not DEBUG:
         raise RuntimeError("Configura DJANGO_CSRF_TRUSTED_ORIGINS con el dominio HTTPS del panel.")
     if "*" in CORS_ALLOWED_ORIGINS:
         raise RuntimeError("DJANGO_CORS_ORIGINS no admite comodines en producción.")
+    if CORS_ALLOW_ALL_ORIGINS:
+        raise RuntimeError("CORS_ALLOW_ALL_ORIGINS no debe estar activo en producción (DEBUG=true).")

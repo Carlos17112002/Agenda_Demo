@@ -1,6 +1,6 @@
 import type { Booking } from '../../api/agenda';
 import type { Worker, WorkingHours } from '../../api/team';
-import { formatDateLabel, formatTime } from '../../lib/dates';
+import { formatDateISO, formatDateLabel, formatMonthLabel, formatTime, monthGridDays, monthRange } from '../../lib/dates';
 import {
   CALENDAR_HOUR_HEIGHT,
   bookingBlockStyle,
@@ -16,7 +16,7 @@ import {
 } from './agendaLayout';
 
 type Props = {
-  view: 'day' | 'week';
+  view: 'day' | 'week' | 'month';
   anchorDate: string;
   dateFrom: string;
   timezone: string;
@@ -42,6 +42,68 @@ export function AgendaCalendar({
   onSelectBooking,
   onSelectSlot,
 }: Props) {
+  if (view === 'month') {
+    const month = monthRange(anchorDate);
+    const days = monthGridDays(anchorDate);
+    const byDate = new Map<string, Booking[]>();
+    bookings.forEach((booking) => {
+      const date = formatDateISO(booking.start_at, timezone);
+      byDate.set(date, [...(byDate.get(date) ?? []), booking]);
+    });
+    byDate.forEach((items) => items.sort((a, b) => a.start_at.localeCompare(b.start_at)));
+    const weekdayLabels = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+    return (
+      <div className="overflow-x-auto rounded-lg border border-line bg-panel">
+        <h2 className="border-b border-line p-3 text-center text-sm font-semibold capitalize text-ink">
+          {formatMonthLabel(anchorDate)}
+        </h2>
+        <div className="grid min-w-[840px] grid-cols-7 gap-px bg-line">
+          {weekdayLabels.map((label) => (
+            <div key={label} className="bg-panel p-2 text-center text-xs font-semibold text-muted">
+              {label}
+            </div>
+          ))}
+          {days.map((date) => {
+            const inMonth = date >= month.date_from && date <= month.date_to;
+            const dayBookings = byDate.get(date) ?? [];
+            return (
+              <div
+                key={date}
+                aria-label={`${formatDateLabel(date)}${inMonth ? '' : ' fuera del mes'}`}
+                className={`min-h-28 bg-panel p-1.5 ${inMonth ? '' : 'opacity-50'}`}
+              >
+                <div className="mb-1 text-right text-xs font-semibold text-muted">
+                  {Number(date.slice(-2))}
+                </div>
+                <div className="space-y-1">
+                  {dayBookings.slice(0, 3).map((booking) => {
+                    const worker = workers.find((item) => item.id === booking.worker);
+                    return (
+                      <button
+                        key={booking.id}
+                        type="button"
+                        onClick={() => onSelectBooking(booking)}
+                        className="block w-full truncate rounded px-1.5 py-1 text-left text-xs text-ink transition hover:bg-brand-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+                        style={{ borderLeft: `3px solid ${worker ? workerColor(worker) : 'var(--brand-primary)'}`, background: 'var(--surface)' }}
+                      >
+                        <span className="font-semibold">{formatTime(booking.start_at, timezone)}</span>{' '}
+                        {booking.customer_name}
+                      </button>
+                    );
+                  })}
+                  {dayBookings.length > 3 ? (
+                    <p className="px-1 text-xs text-muted">+{dayBookings.length - 3} más</p>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   if (view === 'week') {
     const days = groupWeek(bookings, dateFrom, timezone);
     const { startHour, endHour } = hourBounds(

@@ -20,8 +20,8 @@ export const queryKeys = {
   availability: (companyId: UUID, params: AvailabilityParams) =>
     list('availability', companyId, params),
   customers: (companyId: UUID, params: CustomerListParams) => list('customers', companyId, params),
-  customerBookings: (companyId: UUID, customerId: UUID) =>
-    ['customer-bookings', companyId, customerId] as const,
+  customerHistory: (companyId: UUID, customerId: UUID) =>
+    ['customer-history', companyId, customerId] as const,
   services: (companyId: UUID, params: ServiceListParams) => list('services', companyId, params),
   workers: (companyId: UUID, params: object) => list('workers', companyId, params),
   workingHours: (companyId: UUID, workerId: UUID) =>
@@ -32,6 +32,7 @@ export const queryKeys = {
   timeOff: (companyId: UUID, workerId: UUID) => ['time-off', companyId, workerId] as const,
   blockedSlots: (companyId: UUID, workerId: UUID) =>
     ['blocked-slots', companyId, workerId] as const,
+  branchClosures: (companyId: UUID) => ['branch-closures', companyId] as const,
   salesSummary: (companyId: UUID, params: SummaryParams) =>
     list('sales-summary', companyId, params),
   cashSummary: (companyId: UUID, params: SummaryParams) => list('cash-summary', companyId, params),
@@ -39,6 +40,7 @@ export const queryKeys = {
   branches: (companyId: UUID) => ['branches', companyId] as const,
   inventoryProducts: (companyId: UUID, params: ProductListParams | AssetListParams) =>
     list('inventory-products', companyId, params),
+  inventoryCategories: (companyId: UUID) => ['inventory-categories', companyId] as const,
   inventoryDocuments: (companyId: UUID, params: DocumentListParams) =>
     list('inventory-documents', companyId, params),
   inventoryPhoto: (companyId: UUID, productId: UUID) =>

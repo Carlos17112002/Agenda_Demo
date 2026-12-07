@@ -58,6 +58,21 @@ function normalizeError(status: number, payload: unknown): ApiError {
 
   if (status === 401 && message === 'Ocurrió un error inesperado.') message = 'Sesión expirada.';
   if (status === 403 && message === 'Ocurrió un error inesperado.') message = 'No tienes permiso para esta acción.';
+  if (status === 402 && message === 'Ocurrió un error inesperado.') {
+    message = 'No pudimos completar la acción. Revisa el plan, sus límites o el método de pago.';
+  }
+  if (status === 404 && message === 'Ocurrió un error inesperado.') {
+    message = 'No encontramos lo que buscabas. Puede que ya no esté disponible.';
+  }
+  if (status === 409 && message === 'Ocurrió un error inesperado.') {
+    message = 'Esta acción entra en conflicto con un cambio reciente. Actualiza e inténtalo otra vez.';
+  }
+  if (status === 429 && message === 'Ocurrió un error inesperado.') {
+    message = 'Se recibieron demasiadas solicitudes. Espera un momento e inténtalo otra vez.';
+  }
+  if (status >= 500 && message === 'Ocurrió un error inesperado.') {
+    message = 'Estamos teniendo un problema. Inténtalo nuevamente en unos momentos.';
+  }
   if (status === 0) message = 'Sin conexión con el servidor.';
 
   return new ApiError(status, message, fields, requestId);

@@ -8,17 +8,18 @@ from .models import CashSession, Expense, PaymentRecord, Sale
 from .serializers import (
     CashSessionSerializer, CloseCashSessionSerializer, CompleteSaleSerializer,
     ExpenseSerializer, ExpenseWriteSerializer, OpenCashSessionSerializer, PaymentSerializer,
-    ReasonSerializer, SaleSerializer, SaleWriteSerializer,
+    ReasonSerializer, SaleSerializer, SaleWriteSerializer, CustomerReturnSerializer,
+    SaleReturnInputSerializer,
 )
 from .services import (
     cancel_expense, cancel_sale, close_cash_session, complete_sale, create_expense,
-    create_sale, open_cash_session, update_sale,
+    create_sale, open_cash_session, return_sale_items, update_sale,
 )
 
 SALE_READ = {"list": "sales.read", "retrieve": "sales.read"}
 SALE_WRITE = {
     "create": "sales.write", "update": "sales.write", "partial_update": "sales.write",
-    "complete": "sales.write", "cancel": "sales.write",
+    "complete": "sales.write", "cancel": "sales.write", "returns": "sales.write",
 }
 CASH_READ = {"list": "cash.read", "retrieve": "cash.read"}
 CASH_WRITE = {
@@ -54,7 +55,9 @@ class SaleViewSet(TenantModelViewSet):
     def queryset_for_tenant(self, tenant):
         queryset = (Sale.objects.filter(company=tenant)
                     .select_related("branch", "customer", "warehouse", "created_by")
-                    .prefetch_related("lines__product", "lines__service", "payments__cash_session"))
+                    .prefetch_related("lines__product", "lines__service", "payments__cash_session",
+                                      "inventory_returns__lines__sale_line__product",
+                                      "inventory_returns__lines__batch"))
         params = self.request.query_params
         if params.get("branch"):
             queryset = queryset.filter(branch_id=params["branch"])
@@ -104,6 +107,15 @@ class SaleViewSet(TenantModelViewSet):
             sale=self.get_object(), actor=request.user, reason=_reason(request),
         )
         return Response(SaleSerializer(sale, context=self.get_serializer_context()).data)
+
+    @action(detail=True, methods=["post"])
+    def returns(self, request, pk=None):
+        serializer = SaleReturnInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        document = return_sale_items(
+            sale=self.get_object(), actor=request.user, **serializer.validated_data,
+        )
+        return Response(CustomerReturnSerializer(document).data, status=status.HTTP_201_CREATED)
 
 
 class CashSessionViewSet(TenantModelViewSet):

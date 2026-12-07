@@ -61,12 +61,47 @@ export function shiftDate(dateISO: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+export function shiftMonth(dateISO: string, months: number): string {
+  const [year, month] = dateISO.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1 + months, 1));
+  return date.toISOString().slice(0, 10);
+}
+
 export function weekRange(dateISO: string): { date_from: string; date_to: string } {
   const [year, month, day] = dateISO.split('-').map(Number);
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
   const offset = weekday === 0 ? -6 : 1 - weekday;
   const monday = shiftDate(dateISO, offset);
   return { date_from: monday, date_to: shiftDate(monday, 6) };
+}
+
+export function monthRange(dateISO: string): { date_from: string; date_to: string } {
+  const [year, month] = dateISO.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    date_from: `${year}-${String(month).padStart(2, '0')}-01`,
+    date_to: `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+export function monthGridDays(dateISO: string): string[] {
+  const { date_from, date_to } = monthRange(dateISO);
+  const weekday = new Date(`${date_from}T12:00:00Z`).getUTCDay();
+  const offset = weekday === 0 ? -6 : 1 - weekday;
+  const gridStart = shiftDate(date_from, offset);
+  const lastWeekday = new Date(`${date_to}T12:00:00Z`).getUTCDay();
+  const daysAfter = lastWeekday === 0 ? 0 : 7 - lastWeekday;
+  const gridEnd = shiftDate(date_to, daysAfter);
+  const count = Math.round(
+    (Date.parse(`${gridEnd}T12:00:00Z`) - Date.parse(`${gridStart}T12:00:00Z`)) / 86_400_000,
+  ) + 1;
+  return Array.from({ length: count }, (_, index) => shiftDate(gridStart, index));
+}
+
+export function formatMonthLabel(dateISO: string): string {
+  const [year, month] = dateISO.split('-').map(Number);
+  return new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC', month: 'long', year: 'numeric' })
+    .format(new Date(Date.UTC(year, month - 1, 15)));
 }
 
 export function formatTime(value: string, timeZone: string): string {

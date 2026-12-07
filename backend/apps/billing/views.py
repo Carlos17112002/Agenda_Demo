@@ -2,12 +2,13 @@ import logging
 
 from django.conf import settings
 from django.db.models import Prefetch
-from django.http import Http404, HttpResponseRedirect
+from django.http import Http404, HttpResponse, HttpResponseRedirect
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.audit.services import record_event
@@ -36,6 +37,7 @@ from .services import (
     cancel_subscription, change_plan, expire_subscription, record_payment,
     resume_subscription, saas_summary, start_subscription,
 )
+from .invoice_pdf import generate_invoice_pdf
 from .snapshot import billing_snapshot
 
 logger = logging.getLogger(__name__)
@@ -368,6 +370,29 @@ class SaasSummaryView(APIView):
         return Response(saas_summary(), status=status.HTTP_200_OK)
 
 
+class InvoicePDFView(APIView):
+    """Descarga el PDF de una factura de suscripción."""
+
+    permission_classes = [IsAuthenticated, HasTenantContext]
+
+    def get(self, request, pk=None):
+        try:
+            invoice = Invoice.objects.select_related(
+                "company", "subscription", "subscription__plan"
+            ).get(pk=pk)
+        except Invoice.DoesNotExist:
+            raise NotFound("Factura no encontrada.")
+        tenant = getattr(request, "tenant", None)
+        if tenant is None:
+            tenant = resolve_tenant(request, request.user)
+        if tenant is None or invoice.company_id != tenant.id:
+            raise NotFound("Factura no encontrada.")
+        pdf = generate_invoice_pdf(invoice)
+        response = HttpResponse(pdf, content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="{invoice.number}.pdf"'
+        return response
+
+
 class GatewayUnavailable(APIException):
     status_code = 503
     default_detail = "La pasarela de pago no está disponible."
@@ -443,6 +468,8 @@ class FakeCheckoutView(APIView):
 class MercadoPagoWebhookView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "mercadopago_webhook"
 
     def post(self, request):
         data_id = str(
@@ -488,6 +515,8 @@ class MercadoPagoWebhookView(APIView):
 class BillingReconcileView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "billing_reconcile"
 
     def post(self, request):
         expected = settings.BILLING_RECONCILE_TOKEN

@@ -2,6 +2,10 @@
 
 Base inicial de la plataforma multiempresa de agendamiento, inventario y gestión comercial.
 
+El enfoque inicial del producto son empresas de servicios que atienden por agenda
+y necesitan coordinar equipo y una o varias sucursales; inventario y ventas se
+ofrecen cuando forman parte de su operación.
+
 ## Estado
 
 Fases 1 a 8 completadas para desarrollo local: API Django modular, identidad JWT, membresías, permisos configurables, contexto tenant, sucursales, auditoría, alta de empresa, recuperación de contraseña, revocación de sesiones, clientes, catálogo de servicios, trabajadores, horarios, ausencias, reservas con disponibilidad real, conflictos transaccionales, portal público de reservas, notificaciones por correo, inventario con libro de movimientos, compras, transferencias, conteos, valorización, ventas, caja, pagos, gastos, informes comerciales, planes configurables, periodos de prueba, suscripciones, pagos, facturas, límites por función, panel superadmin SaaS, API móvil con bootstrap, sincronización incremental, operaciones offline idempotentes, dispositivos y push en cola, y marca blanca por empresa (logo, nombre visible, colores, fondo claro u oscuro y enlace público de reservas) con editor dentro de la app. La app Flutter de `mobile/` consume esta API con agenda, inventario, alertas y perfil, y adopta el tema de la empresa activa. SQLite permanece como base predeterminada. Revisa `docs/architecture.md` para los pendientes de despliegue.

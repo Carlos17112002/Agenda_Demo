@@ -11,7 +11,7 @@ from apps.customers.models import Customer
 from apps.notifications.models import Notification
 from apps.tenancy.models import Branch, Company
 from apps.tenancy.tests.utils import make_company
-from apps.workforce.models import WorkerProfile
+from apps.workforce.models import BranchClosure, WorkerProfile
 
 from .utils import BookingScenarioMixin, future_day, local_dt, parse_api_datetime, utc_iso
 
@@ -88,6 +88,16 @@ class PublicPortalTests(BookingScenarioMixin, TestCase):
 
         unassigned = WorkerProfile.objects.create(company=self.company, first_name="Sin Sucursal")
         self.assertEqual(self.public_availability(worker=str(unassigned.id)).status_code, 400)
+
+    def test_public_availability_honors_branch_closures(self):
+        BranchClosure.objects.create(
+            company=self.company, branch=self.branch,
+            starts_at=local_dt(self.day, 0), ends_at=local_dt(self.day + timedelta(days=1), 0),
+            reason="Feriado",
+        )
+        response = self.public_availability()
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["slots"], [])
 
     def test_public_booking_creates_customer_and_sends_notification(self):
         with self.captureOnCommitCallbacks(execute=True):

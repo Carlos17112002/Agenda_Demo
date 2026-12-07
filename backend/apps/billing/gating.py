@@ -26,6 +26,12 @@ class PaymentMethodRequired(APIException):
     default_detail = "Registra un método de pago para usar la empresa."
     default_code = "payment_method_required"
 
+    def __init__(self, module_label=None):
+        if module_label is None:
+            super().__init__()
+        else:
+            super().__init__(f"Registra una tarjeta para seguir usando {module_label}.")
+
 
 MODULE_FEATURES = {
     "bookings": PlanFeature.Code.BOOKINGS,
@@ -44,6 +50,21 @@ MODULE_FEATURES = {
 LIMIT_LABELS = {
     PlanFeature.Code.BRANCHES: "sucursales activas",
     PlanFeature.Code.WORKERS: "trabajadores activos",
+}
+
+MODULE_LABELS = {
+    "bookings": "la agenda",
+    "customers": "el módulo de clientes",
+    "catalog": "el catálogo de servicios",
+    "workforce": "el módulo de equipo",
+    "inventory": "el módulo de inventario",
+    "purchases": "el módulo de compras",
+    "sales": "el módulo de ventas",
+    "cash": "la caja",
+    "expenses": "los gastos",
+    "payments": "los pagos",
+    "reports": "los informes",
+    "branches": "las sucursales",
 }
 
 
@@ -98,9 +119,10 @@ def enforce_tenant_billing(company, permission):
         return None
     if not subscription.is_usable():
         raise SubscriptionInactive()
-    if requires_payment_method(company, subscription):
-        raise PaymentMethodRequired()
     module = permission.split(".", 1)[0]
+    if requires_payment_method(company, subscription):
+        module_label = MODULE_LABELS.get(module, "este módulo")
+        raise PaymentMethodRequired(module_label)
     feature = MODULE_FEATURES.get(module)
     if feature and not subscription.has_feature(feature):
         raise PlanFeatureUnavailable(
@@ -109,12 +131,12 @@ def enforce_tenant_billing(company, permission):
     return subscription
 
 
-def enforce_plan_limit(company, code, current_count):
+def enforce_plan_limit(company, code, current_count, *, additional=1):
     subscription = current_subscription(company)
     if subscription is None or not subscription.is_usable():
         return
     limit = subscription.feature_limit(code)
-    if limit is not None and current_count >= limit:
+    if limit is not None and current_count + additional > limit:
         label = LIMIT_LABELS.get(code, "registros")
         raise PlanLimitReached(
             f"El plan {subscription.plan.name} permite hasta {limit} {label}."

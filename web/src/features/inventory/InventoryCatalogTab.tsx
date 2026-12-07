@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import { ApiError } from '../../api/client';
 import type {
-  InventoryProduct, ProductInput, ProductVariant, VariantInput,
+  InventoryCategory, InventoryProduct, ProductInput, ProductVariant, VariantInput,
 } from '../../api/inventory';
 import { queryKeys } from '../../api/queryKeys';
 import { inventoryApi } from '../../api/runtime';
@@ -16,7 +16,7 @@ import { Button } from '../../components/ui/Button';
 import { Dialog } from '../../components/ui/Dialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
-import { Field, FormRow, Input } from '../../components/ui/Field';
+import { Field, FormRow, Input, Select } from '../../components/ui/Field';
 import { Pagination } from '../../components/ui/Pagination';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { formatMoney, formatPercent, formatQuantity } from '../../lib/format';
@@ -28,6 +28,7 @@ const quantity = z.string().trim().regex(/^\d+(\.\d{1,3})?$/, 'Usa una cantidad 
 const productSchema = z.object({
   name: z.string().trim().min(2, 'Ingresa al menos 2 caracteres.').max(180, 'Máximo 180 caracteres.'),
   sku: z.string().trim().min(1, 'El SKU es obligatorio.').max(64, 'Máximo 64 caracteres.'),
+  category: z.string(),
   brand: z.string().trim().max(120, 'Máximo 120 caracteres.'),
   price: money,
   cost: money,
@@ -64,6 +65,7 @@ function productValues(product: InventoryProduct | null): ProductFormValues {
   return {
     name: product?.name ?? '',
     sku: product?.sku ?? '',
+    category: product?.category ?? '',
     brand: product?.brand ?? '',
     price: product?.price ?? '0',
     cost: product?.cost ?? '0',
@@ -76,6 +78,39 @@ function productValues(product: InventoryProduct | null): ProductFormValues {
   };
 }
 
+function CategoryManagementDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { company } = useAuth();
+  const queryClient = useQueryClient();
+  const [name, setName] = useState('');
+  const [parent, setParent] = useState('');
+  const categories = useQuery({
+    queryKey: queryKeys.inventoryCategories(company?.id ?? ''),
+    queryFn: () => inventoryApi.listCategories(),
+    enabled: open && Boolean(company),
+  });
+  const save = useMutation({
+    mutationFn: (input: Pick<InventoryCategory, 'name' | 'description' | 'parent'>) => inventoryApi.createCategory(input),
+    onSuccess: () => {
+      if (company) void queryClient.invalidateQueries({ queryKey: queryKeys.inventoryCategories(company.id) });
+      setName(''); setParent('');
+    },
+  });
+  const roots = (categories.data?.results ?? []).filter((item) => item.parent === null);
+
+  return <Dialog open={open} onOpenChange={onOpenChange} title="Categorías de inventario" description="Organiza productos en categorías y subcategorías.">
+    {save.error ? <div className="mb-3"><ErrorBanner message={save.error instanceof Error ? save.error.message : 'No se pudo guardar la categoría.'} /></div> : null}
+    <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); save.mutate({ name: name.trim(), description: '', parent: parent || null }); }}>
+      <Field label="Nombre" htmlFor="inventory-category-name"><Input id="inventory-category-name" minLength={2} maxLength={120} required value={name} onChange={(event) => setName(event.target.value)} /></Field>
+      <Field label="Categoría padre" htmlFor="inventory-category-parent"><Select id="inventory-category-parent" value={parent} onChange={(event) => setParent(event.target.value)}><option value="">Categoría principal</option>{roots.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
+      <div className="flex justify-end"><Button type="submit" loading={save.isPending} disabled={!name.trim()}>Crear categoría</Button></div>
+    </form>
+    <div className="mt-4 border-t border-line pt-3">
+      {categories.isError ? <ErrorBanner message="No se pudieron cargar las categorías." onRetry={() => void categories.refetch()} /> : null}
+      <ul className="space-y-1 text-sm">{(categories.data?.results ?? []).map((item) => <li key={item.id} className="text-ink">{item.parent_name ? <span className="text-muted">{item.parent_name} / </span> : null}{item.name}</li>)}</ul>
+    </div>
+  </Dialog>;
+}
+
 function ProductFormDialog({
   open, product, onOpenChange, onSaved,
 }: {
@@ -84,11 +119,17 @@ function ProductFormDialog({
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }) {
+  const { company } = useAuth();
   const {
     register, handleSubmit, reset, formState: { errors },
   } = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema) as Resolver<ProductFormValues>,
     defaultValues: productValues(product),
+  });
+  const categories = useQuery({
+    queryKey: queryKeys.inventoryCategories(company?.id ?? ''),
+    queryFn: () => inventoryApi.listCategories(),
+    enabled: open && Boolean(company),
   });
   const mutation = useMutation({
     mutationFn: (input: ProductInput) =>
@@ -111,6 +152,7 @@ function ProductFormDialog({
     mutation.mutate({
       name: values.name,
       sku: values.sku,
+      category: values.category || null,
       description: product?.description ?? '',
       unit: product?.unit ?? 'unit',
       cost: values.cost,
@@ -143,6 +185,12 @@ function ProductFormDialog({
             <Input id="catalog-sku" {...register('sku')} />
           </Field>
         </FormRow>
+        <Field label="Categoría o subcategoría" htmlFor="catalog-category" error={errors.category?.message}>
+          <Select id="catalog-category" {...register('category')}>
+            <option value="">Sin categoría</option>
+            {(categories.data?.results ?? []).map((item) => <option key={item.id} value={item.id}>{item.parent_name ? `${item.parent_name} / ` : ''}{item.name}</option>)}
+          </Select>
+        </Field>
         <FormRow>
           <Field label="Marca" htmlFor="catalog-brand" error={errors.brand?.message}>
             <Input id="catalog-brand" {...register('brand')} />
@@ -388,6 +436,7 @@ export function InventoryCatalogTab() {
   const [productFormOpen, setProductFormOpen] = useState(false);
   const [editing, setEditing] = useState<InventoryProduct | null>(null);
   const [variantProduct, setVariantProduct] = useState<InventoryProduct | null>(null);
+  const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
   const debouncedSearch = useDebouncedValue(search, 300);
   const query = useQuery({
     queryKey: queryKeys.inventoryProducts(company?.id ?? '', {
@@ -423,9 +472,7 @@ export function InventoryCatalogTab() {
           />
         </Field>
         {canWrite ? (
-          <Button onClick={() => { setEditing(null); setProductFormOpen(true); }}>
-            Nuevo producto
-          </Button>
+          <div className="flex gap-2"><Button variant="secondary" onClick={() => setCategoryDialogOpen(true)}>Categorías</Button><Button onClick={() => { setEditing(null); setProductFormOpen(true); }}>Nuevo producto</Button></div>
         ) : null}
       </div>
 
@@ -443,6 +490,7 @@ export function InventoryCatalogTab() {
                 <tr>
                   <th scope="col" className="p-3">Producto</th>
                   <th scope="col" className="p-3">Marca</th>
+                  <th scope="col" className="p-3">Categoría</th>
                   <th scope="col" className="p-3">Precio</th>
                   <th scope="col" className="p-3">IVA</th>
                   <th scope="col" className="p-3">Mín / Máx</th>
@@ -458,6 +506,7 @@ export function InventoryCatalogTab() {
                       <p className="text-xs text-muted">{item.sku}</p>
                     </td>
                     <td className="p-3 text-ink">{item.brand || '—'}</td>
+                    <td className="p-3 text-ink">{item.category_path || '—'}</td>
                     <td className="p-3 text-ink">{formatMoney(item.price)}</td>
                     <td className="p-3 text-ink">{formatPercent(item.tax_rate)}</td>
                     <td className="p-3 text-ink">
@@ -504,6 +553,7 @@ export function InventoryCatalogTab() {
           }
         }}
       />
+      <CategoryManagementDialog open={categoryDialogOpen} onOpenChange={setCategoryDialogOpen} />
       <VariantDialog
         open={variantProduct !== null}
         product={variantProduct}

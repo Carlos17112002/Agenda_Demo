@@ -16,9 +16,13 @@ from .availability import branch_timezone, worker_slots
 from .models import Booking
 from .serializers import (
     AvailabilityQuerySerializer, BookingCreateSerializer, BookingNotesSerializer,
+    BookingSeriesCreateSerializer,
     BookingSerializer, RescheduleSerializer, TransitionSerializer,
 )
-from .services import create_booking, reschedule_booking, transition_booking
+from .services import (
+    cancel_booking_series_from, create_booking, create_booking_series,
+    reschedule_booking, transition_booking,
+)
 
 
 def _parse_day(value):
@@ -45,6 +49,7 @@ class BookingViewSet(TenantModelViewSet):
         "update": "bookings.write", "destroy": "bookings.write",
         "reschedule": "bookings.write", "confirm": "bookings.write",
         "cancel": "bookings.write", "complete": "bookings.write", "no_show": "bookings.write",
+        "recurring": "bookings.write", "cancel_series": "bookings.write",
     }
     search_fields = ["customer__first_name", "customer__last_name", "customer__email",
                      "service_name", "public_code"]
@@ -78,7 +83,7 @@ class BookingViewSet(TenantModelViewSet):
 
     def queryset_for_tenant(self, tenant):
         queryset = (Booking.objects.filter(company=tenant)
-                    .select_related("branch", "customer", "service", "worker"))
+                    .select_related("branch", "customer", "service", "worker", "recurrence_series"))
         membership = self._membership()
         if membership and membership.role == Membership.Role.WORKER:
             queryset = queryset.filter(worker__membership=membership)
@@ -93,6 +98,8 @@ class BookingViewSet(TenantModelViewSet):
             queryset = queryset.filter(service_id=params["service"])
         if params.get("customer"):
             queryset = queryset.filter(customer_id=params["customer"])
+        if params.get("series"):
+            queryset = queryset.filter(recurrence_series_id=params["series"])
         if params.get("status") in Booking.Status.values:
             queryset = queryset.filter(status=params["status"])
 
@@ -126,6 +133,29 @@ class BookingViewSet(TenantModelViewSet):
             source=Booking.Source.STAFF, actor=request.user, notes=data.get("notes", ""),
         )
         return Response(BookingSerializer(booking).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"], url_path="recurring")
+    def recurring(self, request):
+        serializer = BookingSeriesCreateSerializer(data=request.data, context=self.get_serializer_context())
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        membership = self._membership()
+        if self._is_worker() and (
+            not data["worker"].membership_id or data["worker"].membership_id != membership.id
+        ):
+            raise PermissionDenied("Solo puedes crear una serie para tu propio perfil.")
+        series, bookings = create_booking_series(
+            company=self.get_tenant(), branch=data["branch"], customer=data["customer"],
+            service=data["service"], worker=data["worker"], start_at=data["start_at"],
+            interval_weeks=data["interval_weeks"], occurrence_count=data["occurrence_count"],
+            actor=request.user, notes=data.get("notes", ""),
+        )
+        return Response({
+            "id": str(series.id), "status": series.status,
+            "interval_weeks": series.interval_weeks,
+            "occurrence_count": series.occurrence_count,
+            "bookings": BookingSerializer(bookings, many=True).data,
+        }, status=status.HTTP_201_CREATED)
 
     def partial_update(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -177,6 +207,24 @@ class BookingViewSet(TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         return self._transition(request, "cancel")
+
+    @action(detail=True, methods=["post"], url_path="cancel-series")
+    def cancel_series(self, request, pk=None):
+        booking = self.get_object()
+        if booking.recurrence_series_id is None:
+            return Response({"detail": "La reserva no pertenece a una serie recurrente."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if booking.status not in Booking.ACTIVE_STATUSES:
+            return Response({"detail": "La cita seleccionada ya no está activa."},
+                            status=status.HTTP_409_CONFLICT)
+        serializer = TransitionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        canceled = cancel_booking_series_from(
+            series=booking.recurrence_series, from_index=booking.recurrence_index,
+            actor=request.user, reason=serializer.validated_data.get("reason", ""),
+        )
+        return Response({"canceled_count": len(canceled),
+                         "bookings": BookingSerializer(canceled, many=True).data})
 
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):

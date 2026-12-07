@@ -1,7 +1,16 @@
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
 from apps.tenancy.api import TenantModelViewSet
-from .models import BlockedSlot, Break, TimeOff, WorkerProfile, WorkingHours
+from apps.tenancy.serializers import BulkActiveUpdateSerializer
+
+from .models import BlockedSlot, BranchClosure, Break, TimeOff, WorkerProfile, WorkingHours
 from .serializers import (
-    BlockedSlotSerializer, BreakSerializer, TimeOffSerializer, WorkerProfileSerializer,
+    BlockedSlotSerializer,
+    BranchClosureSerializer,
+    BreakSerializer,
+    TimeOffSerializer,
+    WorkerProfileSerializer,
     WorkingHoursSerializer,
 )
 
@@ -9,6 +18,7 @@ WORKFORCE_READ = {"list": "workforce.read", "retrieve": "workforce.read"}
 WORKFORCE_WRITE = {
     "create": "workforce.write", "update": "workforce.write",
     "partial_update": "workforce.write", "destroy": "workforce.write",
+    "bulk_update": "workforce.write",
 }
 
 
@@ -37,6 +47,12 @@ class WorkerProfileViewSet(TenantModelViewSet):
 
     def get_limit_count(self, tenant):
         return WorkerProfile.objects.filter(company=tenant, active=True).count()
+
+    @action(detail=False, methods=["patch"], url_path="bulk-update")
+    def bulk_update(self, request):
+        serializer = BulkActiveUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(self.bulk_update_active(**serializer.validated_data))
 
 
 class WorkingHoursViewSet(TenantModelViewSet):
@@ -102,6 +118,22 @@ class BlockedSlotViewSet(TenantModelViewSet):
         branch = self.request.query_params.get("branch")
         if worker:
             queryset = queryset.filter(worker_id=worker)
+        if branch:
+            queryset = queryset.filter(branch_id=branch)
+        return queryset
+
+
+class BranchClosureViewSet(TenantModelViewSet):
+    serializer_class = BranchClosureSerializer
+    audit_name = "branch_closure"
+    permission_map = {"list": "workforce.read", "retrieve": "workforce.read",
+                      "create": "workforce.write", "update": "workforce.write",
+                      "partial_update": "workforce.write", "destroy": "workforce.write"}
+    ordering_fields = ["starts_at", "created_at"]
+
+    def queryset_for_tenant(self, tenant):
+        queryset = BranchClosure.objects.filter(company=tenant).select_related("branch").order_by("-starts_at")
+        branch = self.request.query_params.get("branch")
         if branch:
             queryset = queryset.filter(branch_id=branch)
         return queryset

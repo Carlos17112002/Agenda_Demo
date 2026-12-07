@@ -1,14 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Button } from '../components/ui/Button';
 import { ErrorBanner } from '../components/ui/ErrorBanner';
 import { useConsent } from '../consent/ConsentProvider';
+import { GettingStartedGuide } from '../features/onboarding/GettingStartedGuide';
 import { MOBILE_APP_URL } from '../lib/mobileApp';
-import { NAV_ITEMS, visibleNav } from '../lib/permissions';
+import { firstAllowedPath, NAV_ITEMS, visibleNav } from '../lib/permissions';
 import { useOnlineStatus } from '../lib/useOnlineStatus';
 import { useTheme } from '../theme/ThemeProvider';
 
@@ -33,13 +34,16 @@ export function AppLayout() {
   } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
   const online = useOnlineStatus();
   const { mode, toggleMode } = useTheme();
   const { openPreferences } = useConsent();
   const [refreshing, setRefreshing] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [layoutError, setLayoutError] = useState<string | null>(null);
-  const nav = visibleNav(can, hasFeature, NAV_ITEMS, bootstrap?.membership.role === 'owner');
+  const isOwner = bootstrap?.membership.role === 'owner';
+  const nav = visibleNav(can, hasFeature, NAV_ITEMS, isOwner);
+  const homePath = firstAllowedPath(can, hasFeature, isOwner);
 
   async function reload() {
     setRefreshing(true);
@@ -231,6 +235,19 @@ export function AppLayout() {
               </NavLink>
               .
             </div>
+          ) : null}
+          {company && bootstrap?.membership.role === 'owner' && location.pathname === homePath ? (
+            <GettingStartedGuide
+              companyId={company.id}
+              company={company}
+              branches={bootstrap.branches}
+              access={{
+                branches: hasFeature('branches') && can('branches.manage'),
+                services: hasFeature('catalog') && can('catalog.write'),
+                workforce: hasFeature('workforce') && can('workforce.write'),
+                bookings: hasFeature('bookings') && can('bookings.read'),
+              }}
+            />
           ) : null}
           <Outlet />
         </main>

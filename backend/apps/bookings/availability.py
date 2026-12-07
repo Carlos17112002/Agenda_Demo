@@ -6,7 +6,7 @@ from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.workforce.models import BlockedSlot, Break, TimeOff, WorkingHours
+from apps.workforce.models import BranchClosure, BlockedSlot, Break, TimeOff, WorkingHours
 
 from .models import Booking
 
@@ -88,6 +88,9 @@ def worker_slots(*, company, branch, service, worker, day, exclude_pk=None):
     if exclude_pk:
         bookings_query = bookings_query.exclude(pk=exclude_pk)
     bookings = list(bookings_query.only("block_start", "block_end"))
+    branch_closures = list(BranchClosure.objects.filter(
+        company=company, branch=branch, starts_at__lt=day_end, ends_at__gt=day_start,
+    ).only("starts_at", "ends_at"))
     absences = list(TimeOff.objects.filter(
         company=company, worker=worker, starts_at__lt=day_end, ends_at__gt=day_start,
     ).filter(Q(branch=branch) | Q(branch__isnull=True)).only("starts_at", "ends_at"))
@@ -123,9 +126,13 @@ def worker_slots(*, company, branch, service, worker, day, exclude_pk=None):
                 busy = any(block_start < other.block_end and block_end > other.block_start for other in bookings)
                 absent = any(block_start < off.ends_at and block_end > off.starts_at for off in absences)
                 parked = any(block_start < item.ends_at and block_end > item.starts_at for item in blocked)
+                branch_closed = any(
+                    block_start < closure.ends_at and block_end > closure.starts_at
+                    for closure in branch_closures
+                )
                 paused = any(block_start < end_break and block_end > start_break
                              for start_break, end_break in break_windows)
-                if not busy and not absent and not parked and not paused:
+                if not busy and not absent and not parked and not branch_closed and not paused:
                     slots[cursor.astimezone(dt_timezone.utc)] = {"start_at": cursor, "end_at": end}
             cursor += step
 

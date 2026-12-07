@@ -1,5 +1,10 @@
+from apps.tenancy.models import Branch
+from apps.workforce.models import WorkerProfile
+
 from .gating import (
-    current_subscription, latest_payment_method, requires_payment_method,
+    current_subscription,
+    latest_payment_method,
+    requires_payment_method,
 )
 
 
@@ -24,9 +29,30 @@ def billing_snapshot(company):
         next_charge = subscription.trial_ends_at
     elif subscription:
         next_charge = subscription.current_period_end
+    plan_limits = []
+    if subscription and plan:
+        for code, label in (
+            ("branches", "Sucursales activas"),
+            ("workers", "Trabajadores activos"),
+        ):
+            limit = subscription.feature_limit(code)
+            if code == "branches":
+                used = Branch.objects.filter(company=company, active=True).count()
+            else:
+                used = WorkerProfile.objects.filter(company=company, active=True).count()
+            plan_limits.append({
+                "code": code,
+                "label": label,
+                "limit": limit,
+                "used": used,
+                "remaining": None if limit is None else max(0, limit - used),
+                "at_limit": limit is not None and used >= limit,
+            })
+
     return {
         "requires_payment_method": requires_payment_method(company, subscription),
         "exempt": company.billing_exempt,
+        "plan_limits": plan_limits,
         "plan": {
             "code": plan.code,
             "name": plan.name,

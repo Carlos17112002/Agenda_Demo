@@ -11,7 +11,7 @@ import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Pagination } from '../../components/ui/Pagination';
 import { Skeleton } from '../../components/ui/Skeleton';
-import { todayInZone, weekRange, shiftDate, formatDateLabel } from '../../lib/dates';
+import { todayInZone, weekRange, monthRange, shiftDate, shiftMonth, formatDateLabel, formatMonthLabel } from '../../lib/dates';
 import { AgendaCalendar } from './AgendaCalendar';
 import { BookingCreateDialog } from './BookingCreateDialog';
 import { workersForColumns, type CalendarSlot } from './agendaLayout';
@@ -42,6 +42,19 @@ async function fetchBranchWorkingHours(branchId: string) {
   return results;
 }
 
+async function fetchAllBookings(params: BookingListParams): Promise<Awaited<ReturnType<typeof agendaApi.listBookings>>> {
+  const first = await agendaApi.listBookings({ ...params, page: 1 });
+  const results = [...first.results];
+  const pageSize = first.results.length || 1;
+  const pages = Math.ceil(first.count / pageSize);
+  for (let pageNumber = 2; pageNumber <= pages; pageNumber += 1) {
+    const page = await agendaApi.listBookings({ ...params, page: pageNumber });
+    results.push(...page.results);
+    if (page.results.length === 0) break;
+  }
+  return { ...first, results };
+}
+
 export function AgendaPage() {
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
@@ -63,13 +76,14 @@ export function AgendaPage() {
   const branch = branches.find((item) => item.id === branchId) ?? branches[0];
   const timezone = branch?.timezone ?? 'America/Santiago';
 
-  const [view, setView] = useState<'day' | 'week'>('day');
+  const [view, setView] = useState<'day' | 'week' | 'month'>('day');
   const [anchorDate, setAnchorDate] = useState(() => todayInZone(timezone));
   const [workerId, setWorkerId] = useState('');
   const [serviceId, setServiceId] = useState('');
   const [status, setStatus] = useState<BookingStatus | ''>('');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Booking | null>(null);
+  const [creationMessage, setCreationMessage] = useState<string | null>(null);
 
   const workersQuery = useQuery({
     queryKey: queryKeys.workers(company?.id ?? '', { branch: branchId, active: true }),
@@ -82,7 +96,9 @@ export function AgendaPage() {
     enabled: Boolean(company && branchId),
   });
 
-  const range = view === 'day' ? { date: anchorDate } : weekRange(anchorDate);
+  const range = view === 'day'
+    ? { date: anchorDate }
+    : view === 'week' ? weekRange(anchorDate) : monthRange(anchorDate);
   const params: BookingListParams = {
     branch: branchId,
     ...range,
@@ -94,7 +110,7 @@ export function AgendaPage() {
   };
   const bookingsQuery = useQuery({
     queryKey: queryKeys.bookings(company?.id ?? '', params),
-    queryFn: () => agendaApi.listBookings(params),
+    queryFn: () => view === 'month' ? fetchAllBookings(params) : agendaApi.listBookings(params),
     enabled: Boolean(company && branchId),
   });
   const shiftsQuery = useQuery({
@@ -125,19 +141,22 @@ export function AgendaPage() {
   }
 
   function moveDate(days: number) {
-    setAnchorDate((current) => shiftDate(current, view === 'day' ? days : days * 7));
+    setAnchorDate((current) => view === 'month'
+      ? shiftMonth(current, days)
+      : shiftDate(current, view === 'day' ? days : days * 7));
     setPage(1);
   }
 
-  function changeView(next: 'day' | 'week') {
+  function changeView(next: 'day' | 'week' | 'month') {
     setView(next);
     setPage(1);
   }
 
-  const periodLabel =
-    view === 'day'
-      ? formatDateLabel(anchorDate)
-      : `${formatDateLabel(weekRange(anchorDate).date_from)} – ${formatDateLabel(weekRange(anchorDate).date_to)}`;
+  const periodLabel = view === 'day'
+    ? formatDateLabel(anchorDate)
+    : view === 'week'
+      ? `${formatDateLabel(weekRange(anchorDate).date_from)} – ${formatDateLabel(weekRange(anchorDate).date_to)}`
+      : formatMonthLabel(anchorDate);
 
   if (branches.length === 0) {
     return (
@@ -158,6 +177,7 @@ export function AgendaPage() {
             <Button
               onClick={() => {
                 setInitialSlot(null);
+                setCreationMessage(null);
                 setCreateOpen(true);
               }}
             >
@@ -166,6 +186,8 @@ export function AgendaPage() {
           ) : null
         }
       />
+
+      {creationMessage ? <p role="status" className="mb-4 -mt-4 text-sm text-success">{creationMessage}</p> : null}
 
       <div className="mb-4 flex flex-wrap items-end gap-2">
         <label className="text-sm text-muted">
@@ -247,6 +269,9 @@ export function AgendaPage() {
             <Button variant={view === 'week' ? 'primary' : 'ghost'} onClick={() => changeView('week')}>
               Semana
             </Button>
+            <Button variant={view === 'month' ? 'primary' : 'ghost'} onClick={() => changeView('month')}>
+              Mes
+            </Button>
           </div>
           <Button variant="secondary" onClick={() => moveDate(-1)}>
             Anterior
@@ -277,7 +302,7 @@ export function AgendaPage() {
         {workersQuery.isLoading || bookingsQuery.isLoading ? (
           <Skeleton rows={6} />
         ) : (
-          <AgendaCalendar
+            <AgendaCalendar
             view={view}
             anchorDate={anchorDate}
             dateFrom={weekRange(anchorDate).date_from}
@@ -303,7 +328,7 @@ export function AgendaPage() {
         ) : null}
       </div>
 
-      {bookingsQuery.data ? (
+        {bookingsQuery.data && view !== 'month' ? (
         <Pagination page={page} count={bookingsQuery.data.count} onPage={setPage} />
       ) : null}
 
@@ -313,8 +338,11 @@ export function AgendaPage() {
         defaultBranchId={branchId}
         defaultDate={anchorDate}
         initialSlot={initialSlot}
-        onCreated={() => {
+        onCreated={(_, occurrenceCount) => {
           void queryClient.invalidateQueries({ queryKey: ['bookings', company?.id] });
+          setCreationMessage(occurrenceCount > 1
+            ? `Se crearon ${occurrenceCount} citas recurrentes.`
+            : 'Reserva creada.');
           setCreateOpen(false);
         }}
       />

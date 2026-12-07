@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import type { Customer } from '../../api/customers';
-import { agendaApi } from '../../api/runtime';
+import { customersApi } from '../../api/runtime';
 import { queryKeys } from '../../api/queryKeys';
 import { useAuth } from '../../auth/AuthProvider';
 import { Badge } from '../../components/ui/Badge';
@@ -20,9 +20,8 @@ export function CustomerHistoryDialog({
 }) {
   const { company, bootstrap } = useAuth();
   const query = useQuery({
-    queryKey: queryKeys.customerBookings(company?.id ?? '', customer?.id ?? ''),
-    queryFn: () =>
-      agendaApi.listBookings({ customer: customer!.id, ordering: '-start_at', page: 1 }),
+    queryKey: queryKeys.customerHistory(company?.id ?? '', customer?.id ?? ''),
+    queryFn: () => customersApi.history(customer!.id),
     enabled: Boolean(company && customer),
   });
 
@@ -38,7 +37,7 @@ export function CustomerHistoryDialog({
   const timezoneFor = (branchId: string) =>
     bootstrap?.branches.find((branch) => branch.id === branchId)?.timezone ?? 'America/Santiago';
 
-  const bookings = query.data?.results ?? [];
+  const events = query.data?.events ?? [];
 
   return (
     <Dialog
@@ -47,7 +46,7 @@ export function CustomerHistoryDialog({
         if (!next) onClose();
       }}
       title={`Historial de ${customer.display_name}`}
-      description="Últimas reservas registradas para este cliente."
+      description="Reservas y ventas visibles según tus permisos en esta empresa."
       wide
     >
       {query.isPending ? <Skeleton rows={3} /> : null}
@@ -57,35 +56,37 @@ export function CustomerHistoryDialog({
           onRetry={() => void query.refetch()}
         />
       ) : null}
-      {query.isSuccess && bookings.length === 0 ? (
+      {query.isSuccess && events.length === 0 ? (
         <EmptyState
-          title="Sin reservas"
-          description="Este cliente todavía no tiene reservas registradas."
+          title="Sin actividad"
+          description="Este cliente todavía no tiene reservas ni ventas visibles."
         />
       ) : null}
-      {bookings.length > 0 ? (
+      {events.length > 0 ? (
         <>
           <ul className="divide-y divide-line">
-            {bookings.map((booking) => (
+            {events.map((event) => (
               <li
-                key={booking.id}
+                key={`${event.kind}-${event.id}`}
                 className="flex flex-wrap items-center justify-between gap-2 py-3"
               >
                 <div>
-                  <p className="text-sm font-medium text-ink">{booking.service_name}</p>
+                  <p className="text-sm font-medium text-ink">{event.title}</p>
                   <p className="text-xs text-muted">
-                    {formatDateTime(booking.start_at, timezoneFor(booking.branch))} ·{' '}
-                    {booking.worker_name}
+                    {formatDateTime(event.occurred_at, timezoneFor(event.branch))} · {event.detail} · {event.branch_name}
                   </p>
                 </div>
-                <Badge tone={booking.status}>{booking.status_display}</Badge>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-muted">${Number(event.amount).toLocaleString('es-CL')}</span>
+                  <Badge tone={event.status as 'scheduled' | 'confirmed' | 'completed' | 'canceled' | 'no_show'}>
+                    {event.status_display}
+                  </Badge>
+                </div>
               </li>
             ))}
           </ul>
           <p className="mt-3 text-xs text-muted">
-            {query.data && query.data.count > bookings.length
-              ? `Se muestran las últimas ${bookings.length} de ${query.data.count} reservas.`
-              : `${bookings.length} reservas en total.`}
+            Se muestran hasta 50 actividades recientes.
           </p>
         </>
       ) : null}

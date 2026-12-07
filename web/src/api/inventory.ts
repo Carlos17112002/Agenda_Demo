@@ -4,6 +4,16 @@ import type { Paginated, UUID } from './types';
 export type AssetStatus = 'available' | 'assigned' | 'maintenance' | 'retired';
 export type ProductKind = 'stock' | 'asset';
 
+export type InventoryCategory = {
+  id: UUID;
+  company: UUID;
+  name: string;
+  description: string;
+  parent: UUID | null;
+  parent_name: string | null;
+  active: boolean;
+};
+
 export type InventoryProduct = {
   id: UUID;
   company: UUID;
@@ -16,6 +26,7 @@ export type InventoryProduct = {
   description: string;
   category: UUID | null;
   category_name: string | null;
+  category_path: string;
   unit: string;
   unit_display: string;
   cost: string;
@@ -51,6 +62,7 @@ export type InventoryProduct = {
 export type ProductInput = {
   name: string;
   sku: string;
+  category: UUID | null;
   description: string;
   unit: string;
   cost: string;
@@ -101,6 +113,68 @@ export type InventoryWarehouse = {
   active: boolean;
 };
 
+export type ServiceRecipeItem = {
+  id: UUID;
+  company: UUID;
+  service: UUID;
+  service_name: string;
+  branch: UUID | null;
+  branch_name: string | null;
+  warehouse: UUID;
+  warehouse_name: string;
+  product: UUID;
+  product_name: string;
+  product_sku: string;
+  unit: string;
+  variant: UUID | null;
+  variant_name: string | null;
+  quantity: string;
+};
+
+export type ServiceRecipeInput = {
+  service: UUID;
+  branch: UUID | null;
+  warehouse: UUID;
+  product: UUID;
+  variant: UUID | null;
+  quantity: string;
+};
+
+export type InventoryRotationRow = {
+  warehouse: UUID;
+  warehouse_name: string;
+  product: UUID;
+  product_name: string;
+  product_sku: string;
+  variant: UUID | null;
+  variant_name: string | null;
+  unit: string;
+  opening_quantity: string;
+  current_quantity: string;
+  average_quantity: string;
+  consumed_quantity: string;
+  daily_average: string;
+  turnover_ratio: string | null;
+  days_of_stock: string | null;
+  current_value: string;
+};
+
+export type InventoryRotation = {
+  date_from: string;
+  date_to: string;
+  days: number;
+  totals_by_unit: { unit: string; consumed_quantity: string; average_quantity: string; turnover_ratio: string | null }[];
+  results: InventoryRotationRow[];
+};
+
+export type InventoryRotationParams = {
+  date_from?: string;
+  date_to?: string;
+  warehouse?: UUID;
+};
+
+export type InventoryRotationFormat = 'csv' | 'excel' | 'pdf';
+
 export type InventoryStockRow = {
   id: UUID;
   warehouse: UUID;
@@ -139,6 +213,25 @@ export type StockListParams = {
   below_reorder?: boolean;
   positive?: boolean;
   page?: number;
+};
+
+export type ManualMovementKind = 'entry' | 'exit' | 'internal_consumption' | 'loss' | 'expired' | 'damaged';
+export type ManualMovementInput = {
+  warehouse: UUID;
+  product: UUID;
+  kind: ManualMovementKind;
+  quantity: string;
+  note?: string;
+  unit_cost?: string;
+};
+export type InventoryMovement = {
+  id: UUID;
+  product: UUID;
+  warehouse: UUID;
+  kind: ManualMovementKind;
+  direction: 'in' | 'out';
+  quantity: string;
+  note: string;
 };
 
 export type BatchExpiryStatus = 'ok' | 'expiring' | 'expired';
@@ -235,6 +328,10 @@ export type DocumentListParams = {
 };
 
 export const inventoryApi = {
+  listCategories: (client: ApiClient) =>
+    client.get<Paginated<InventoryCategory>>('/api/v1/inventory/categories/', { page_size: 100, active: true }),
+  createCategory: (client: ApiClient, input: Pick<InventoryCategory, 'name' | 'description' | 'parent'>) =>
+    client.post<InventoryCategory>('/api/v1/inventory/categories/', input),
   listProducts: (client: ApiClient, params: ProductListParams = {}) =>
     client.get<Paginated<InventoryProduct>>('/api/v1/inventory/products/', {
       kind: 'stock',
@@ -259,8 +356,25 @@ export const inventoryApi = {
     client.get<Paginated<InventoryWarehouse>>('/api/v1/inventory/warehouses/', {
       active: true,
     }),
+  listServiceRecipes: (client: ApiClient, service: UUID) =>
+    client.get<Paginated<ServiceRecipeItem>>('/api/v1/inventory/service-recipes/', {
+      service,
+      page_size: 100,
+    }),
+  createServiceRecipe: (client: ApiClient, input: ServiceRecipeInput) =>
+    client.post<ServiceRecipeItem>('/api/v1/inventory/service-recipes/', input),
+  updateServiceRecipe: (client: ApiClient, id: UUID, input: Partial<ServiceRecipeInput>) =>
+    client.patch<ServiceRecipeItem>(`/api/v1/inventory/service-recipes/${id}/`, input),
+  deleteServiceRecipe: (client: ApiClient, id: UUID) =>
+    client.delete<void>(`/api/v1/inventory/service-recipes/${id}/`),
   listStock: (client: ApiClient, params: StockListParams = {}) =>
     client.get<Paginated<InventoryStockRow>>('/api/v1/inventory/stock/', { ...params }),
+  createMovement: (client: ApiClient, input: ManualMovementInput) =>
+    client.post<InventoryMovement>('/api/v1/inventory/movements/', input),
+  getRotation: (client: ApiClient, params: InventoryRotationParams) =>
+    client.get<InventoryRotation>('/api/v1/inventory/stock/rotation/', { ...params }),
+  exportRotation: (client: ApiClient, params: InventoryRotationParams, fmt: InventoryRotationFormat = 'csv') =>
+    client.download('/api/v1/inventory/stock/rotation/', { ...params, fmt }),
   listBatches: (client: ApiClient, params: BatchListParams = {}) =>
     client.get<Paginated<StockBatch>>('/api/v1/inventory/batches/', { ...params }),
   listSerials: (client: ApiClient, params: SerialListParams = {}) =>
@@ -269,6 +383,9 @@ export const inventoryApi = {
 
 export function createInventoryApi(client: ApiClient) {
   return {
+    listCategories: () => inventoryApi.listCategories(client),
+    createCategory: (input: Pick<InventoryCategory, 'name' | 'description' | 'parent'>) =>
+      inventoryApi.createCategory(client, input),
     listProducts: (params: ProductListParams = {}) =>
       inventoryApi.listProducts(client, params),
     createProduct: (input: ProductInput) => inventoryApi.createProduct(client, input),
@@ -282,7 +399,16 @@ export function createInventoryApi(client: ApiClient) {
     deleteVariant: (productId: UUID, variantId: UUID) =>
       inventoryApi.deleteVariant(client, productId, variantId),
     listWarehouses: () => inventoryApi.listWarehouses(client),
+    listServiceRecipes: (service: UUID) => inventoryApi.listServiceRecipes(client, service),
+    createServiceRecipe: (input: ServiceRecipeInput) => inventoryApi.createServiceRecipe(client, input),
+    updateServiceRecipe: (id: UUID, input: Partial<ServiceRecipeInput>) =>
+      inventoryApi.updateServiceRecipe(client, id, input),
+    deleteServiceRecipe: (id: UUID) => inventoryApi.deleteServiceRecipe(client, id),
     listStock: (params: StockListParams = {}) => inventoryApi.listStock(client, params),
+    createMovement: (input: ManualMovementInput) => inventoryApi.createMovement(client, input),
+    getRotation: (params: InventoryRotationParams) => inventoryApi.getRotation(client, params),
+    exportRotation: (params: InventoryRotationParams, fmt?: InventoryRotationFormat) =>
+      inventoryApi.exportRotation(client, params, fmt),
     listBatches: (params: BatchListParams = {}) => inventoryApi.listBatches(client, params),
     listSerials: (params: SerialListParams = {}) => inventoryApi.listSerials(client, params),
     listAssets: (params: AssetListParams = {}) =>

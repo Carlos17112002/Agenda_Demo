@@ -37,6 +37,11 @@ const beatriz: Customer = {
 
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  server.use(
+    http.get('http://api.test/api/v1/workers/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
+    ),
+  );
   render(
     <AuthContext.Provider value={makeAuthValue()}>
       <QueryClientProvider client={queryClient}>
@@ -100,6 +105,11 @@ describe('CustomersPage', () => {
           email: 'carla@example.com',
           phone: '',
           document_id: '',
+          birth_date: null,
+          address: '',
+          tags: [],
+          preferred_worker: null,
+          preferred_worker_name: '',
         };
         customers = [created, ...customers];
         return HttpResponse.json(created, { status: 201 });
@@ -120,6 +130,10 @@ describe('CustomersPage', () => {
         email: 'carla@example.com',
         phone: '',
         document_id: '',
+        birth_date: null,
+        address: '',
+        tags: [],
+        preferred_worker: null,
         notes: '',
         active: true,
       }),
@@ -176,8 +190,8 @@ describe('CustomersPage', () => {
   test('devuelve el foco al botón Historial al cerrar', async () => {
     server.use(
       listHandler(() => [ana]),
-      http.get('http://api.test/api/v1/bookings/', () =>
-        HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
+      http.get('http://api.test/api/v1/customers/customer-1/history/', () =>
+        HttpResponse.json({ count: 0, events: [] }),
       ),
     );
     renderPage();
@@ -195,43 +209,26 @@ describe('CustomersPage', () => {
     expect(button).toHaveFocus();
   });
 
-  test('abre el historial de reservas del cliente', async () => {
-    const bookingUrls: string[] = [];
+  test('abre el historial comercial unificado del cliente', async () => {
+    const historyUrls: string[] = [];
     server.use(
       listHandler(() => [ana]),
-      http.get('http://api.test/api/v1/bookings/', ({ request }) => {
-        bookingUrls.push(request.url);
+      http.get('http://api.test/api/v1/customers/customer-1/history/', ({ request }) => {
+        historyUrls.push(request.url);
         return HttpResponse.json({
           count: 1,
-          next: null,
-          previous: null,
-          results: [
+          events: [
             {
               id: 'booking-1',
-              company: 'company-a',
+              kind: 'booking',
+              occurred_at: '2026-11-12T13:00:00Z',
+              title: 'Corte de cabello',
               branch: 'branch-1',
               branch_name: 'Providencia',
-              customer: 'customer-1',
-              customer_name: 'Ana Díaz',
-              customer_email: 'ana@example.com',
-              service: 'service-1',
-              service_name: 'Corte de cabello',
-              worker: 'worker-1',
-              worker_name: 'Paula Rojas',
-              start_at: '2026-11-12T13:00:00Z',
-              end_at: '2026-11-12T13:30:00Z',
-              duration_minutes: 30,
-              price: '12000.00',
               status: 'scheduled',
               status_display: 'Agendada',
-              source: 'staff',
-              source_display: 'Equipo',
-              notes: '',
-              public_code: 'ABCDEFGHIJ',
-              canceled_at: null,
-              canceled_reason: '',
-              created_at: '2026-11-11T12:00:00Z',
-              updated_at: '2026-11-11T12:00:00Z',
+              detail: 'Paula Rojas',
+              amount: '12000.00',
             },
           ],
         });
@@ -247,6 +244,21 @@ describe('CustomersPage', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Corte de cabello')).toBeInTheDocument();
     expect(screen.getByText('Agendada')).toBeInTheDocument();
-    expect(bookingUrls[0]).toContain('customer=customer-1');
+    expect(historyUrls[0]).toContain('/customers/customer-1/history/');
+  });
+
+  test('envía el filtro de etiqueta al servidor', async () => {
+    const urls: string[] = [];
+    server.use(
+      http.get('http://api.test/api/v1/customers/', ({ request }) => {
+        urls.push(request.url);
+        return HttpResponse.json({ count: 0, next: null, previous: null, results: [] });
+      }),
+    );
+    renderPage();
+
+    await userEvent.type(await screen.findByLabelText('Etiqueta exacta'), 'Frecuente');
+
+    await waitFor(() => expect(urls.some((url) => url.includes('tag=Frecuente'))).toBe(true));
   });
 });

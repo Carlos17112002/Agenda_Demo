@@ -13,6 +13,7 @@ import { BillingPage } from './BillingPage';
 const required: BillingSnapshot = {
   requires_payment_method: true,
   exempt: false,
+  plan_limits: [],
   plan: { code: 'pro', name: 'Pro', price: '19990.00', currency: 'CLP', billing_period: 'monthly' },
   subscription_status: 'trialing',
   trial_ends_at: '2026-12-11T12:00:00Z',
@@ -35,7 +36,7 @@ function renderPage(billing = required) {
 }
 
 describe('BillingPage', () => {
-  test('pide registrar el método y muestra el enlace de Mercado Pago', async () => {
+  test('explica el bloqueo de módulos y muestra el enlace de Mercado Pago', async () => {
     server.use(
       http.get('http://api.test/api/v1/billing/payment-method/', () => HttpResponse.json(required)),
       http.post('http://api.test/api/v1/billing/payment-method/checkout/', () =>
@@ -43,7 +44,9 @@ describe('BillingPage', () => {
       ),
     );
     renderPage();
-    expect(await screen.findByText(/Registra un método de pago/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Registra una tarjeta para seguir usando los módulos/i))
+      .toBeInTheDocument();
+    expect(screen.getByText(/agenda, clientes, equipo/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Registrar método de pago/i }));
     const link = await screen.findByRole('link', { name: /Continuar en Mercado Pago/i });
     expect(link).toHaveAttribute('href', 'https://mp/checkout/1');

@@ -10,6 +10,11 @@ export type Customer = {
   email: string;
   phone: string;
   document_id: string;
+  birth_date?: string | null;
+  address?: string;
+  tags?: string[];
+  preferred_worker?: UUID | null;
+  preferred_worker_name?: string;
   notes: string;
   active: boolean;
   created_at: ISODateTime;
@@ -22,12 +27,30 @@ export type CustomerInput = {
   email?: string;
   phone?: string;
   document_id?: string;
+  birth_date?: string | null;
+  address?: string;
+  tags?: string[];
+  preferred_worker?: UUID | null;
   notes?: string;
   active?: boolean;
 };
 
+export type CustomerHistoryEvent = {
+  id: UUID;
+  kind: 'booking' | 'sale';
+  occurred_at: ISODateTime;
+  title: string;
+  branch: UUID;
+  branch_name: string;
+  status: string;
+  status_display: string;
+  detail: string;
+  amount: string;
+};
+
 export type CustomerListParams = {
   search?: string;
+  tag?: string;
   active?: boolean;
   page?: number;
   ordering?: string;
@@ -43,6 +66,11 @@ export function createCustomersApi(client: ApiClient) {
 
     update: (id: UUID, input: Partial<CustomerInput>) =>
       client.patch<Customer>(`/api/v1/customers/${id}/`, input),
+
+    history: (id: UUID) =>
+      client.get<{ events: CustomerHistoryEvent[]; count: number }>(
+        `/api/v1/customers/${id}/history/`,
+      ),
 
     setActive: (id: UUID, active: boolean) =>
       client.patch<Customer>(`/api/v1/customers/${id}/`, { active }),

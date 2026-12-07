@@ -59,6 +59,9 @@ describe('WorkersSection', () => {
     expect(screen.getByText('Estilista')).toBeInTheDocument();
     expect(screen.getByText('Providencia')).toBeInTheDocument();
     expect(screen.getByText('Activo')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Te quedan 9 trabajadores activos disponibles.',
+    );
   });
 
   test('crea un trabajador con sucursal y color', async () => {

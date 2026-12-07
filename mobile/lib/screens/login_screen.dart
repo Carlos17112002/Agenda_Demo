@@ -40,18 +40,20 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final secondary = Theme.of(context).colorScheme.secondary;
+    final scheme = Theme.of(context).colorScheme;
+    final secondary = scheme.secondary;
+    final primary = scheme.primary;
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
           gradient: RadialGradient(
-            center: const Alignment(-0.7, -0.9),
-            radius: 1.5,
+            center: const Alignment(-0.6, -0.8),
+            radius: 1.4,
             colors: [
-              secondary.withValues(alpha: 0.2),
+              secondary.withValues(alpha: 0.18),
               context.palette.background,
             ],
-            stops: const [0, 0.65],
+            stops: const [0, 0.7],
           ),
         ),
         child: SafeArea(
@@ -67,79 +69,86 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       const AppLogo(),
                       const SizedBox(height: 44),
-                      const Text(
-                        'CONTROLA\nTU OPERACIÓN',
-                        style: TextStyle(
-                          fontSize: 40,
-                          height: 0.98,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -1.6,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
                       Text(
-                        'Agenda, inventario y notificaciones en el bolsillo del equipo.',
+                        'AGENDA',
                         style: TextStyle(
-                          color: context.palette.muted,
-                          fontSize: 14,
-                          height: 1.45,
+                          fontSize: 32,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 2,
+                          color: primary,
                         ),
                       ),
-                      const SizedBox(height: 34),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Tu agenda, inventario y notificaciones\nen un solo lugar.',
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.5,
+                          color: Colors.black54,
+                        ),
+                      ),
+                      const SizedBox(height: 36),
                       if (app.errorMessage != null) ...[
                         ErrorNote(app.errorMessage!),
                         const SizedBox(height: 16),
                       ],
-                      TextFormField(
-                        controller: _baseUrl,
-                        keyboardType: TextInputType.url,
-                        decoration: const InputDecoration(
-                          labelText: 'Servidor',
-                          hintText: defaultApiBaseUrl,
-                          prefixIcon: Icon(Icons.dns_rounded, size: 20),
-                        ),
-                        validator: (value) =>
-                            (value == null || value.trim().isEmpty)
-                            ? 'Indica la URL del servidor'
-                            : null,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _email,
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        decoration: const InputDecoration(
-                          labelText: 'Correo',
-                          prefixIcon: Icon(Icons.alternate_email, size: 20),
-                        ),
-                        validator: (value) =>
-                            (value == null || !value.contains('@'))
-                            ? 'Ingresa un correo válido'
-                            : null,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _password,
-                        obscureText: _obscure,
-                        autofillHints: const [AutofillHints.password],
-                        onFieldSubmitted: (_) => _submit(),
-                        decoration: InputDecoration(
-                          labelText: 'Contraseña',
-                          prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                          suffixIcon: IconButton(
-                            onPressed: () =>
-                                setState(() => _obscure = !_obscure),
-                            icon: Icon(
-                              _obscure
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              size: 20,
+                      _InputCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            TextFormField(
+                              controller: _baseUrl,
+                              keyboardType: TextInputType.url,
+                              decoration: const InputDecoration(
+                                labelText: 'Servidor',
+                                hintText: defaultApiBaseUrl,
+                                prefixIcon: Icon(Icons.dns_rounded, size: 20),
+                              ),
+                              validator: (value) =>
+                                  (value == null || value.trim().isEmpty)
+                                  ? 'Indica la URL del servidor'
+                                  : null,
                             ),
-                          ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _email,
+                              keyboardType: TextInputType.emailAddress,
+                              autofillHints: const [AutofillHints.email],
+                              decoration: const InputDecoration(
+                                labelText: 'Correo',
+                                prefixIcon: Icon(Icons.alternate_email, size: 20),
+                              ),
+                              validator: (value) =>
+                                  (value == null || !value.contains('@'))
+                                  ? 'Ingresa un correo válido'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _password,
+                              obscureText: _obscure,
+                              autofillHints: const [AutofillHints.password],
+                              onFieldSubmitted: (_) => _submit(),
+                              decoration: InputDecoration(
+                                labelText: 'Contraseña',
+                                prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                                suffixIcon: IconButton(
+                                  onPressed: () =>
+                                      setState(() => _obscure = !_obscure),
+                                  icon: Icon(
+                                    _obscure
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
+                              validator: (value) => (value == null || value.isEmpty)
+                                  ? 'Ingresa tu contraseña'
+                                  : null,
+                            ),
+                          ],
                         ),
-                        validator: (value) => (value == null || value.isEmpty)
-                            ? 'Ingresa tu contraseña'
-                            : null,
                       ),
                       const SizedBox(height: 22),
                       FilledButton(
@@ -193,6 +202,25 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _InputCard extends StatelessWidget {
+  const _InputCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: context.palette.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: context.palette.border),
+      ),
+      child: child,
     );
   }
 }

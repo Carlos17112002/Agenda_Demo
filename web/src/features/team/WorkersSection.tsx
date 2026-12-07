@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { teamApi } from '../../api/runtime';
+import { ApiError } from '../../api/client';
 import { queryKeys } from '../../api/queryKeys';
+import { teamApi } from '../../api/runtime';
 import type { Worker } from '../../api/team';
 import { useAuth } from '../../auth/AuthProvider';
 import { Badge } from '../../components/ui/Badge';
@@ -20,7 +21,7 @@ export function WorkersSection({
 }: {
   onManageSchedule: (worker: Worker) => void;
 }) {
-  const { company, bootstrap, can } = useAuth();
+  const { company, bootstrap, can, refreshBootstrap } = useAuth();
   const queryClient = useQueryClient();
   const canWrite = can('workforce.write');
 
@@ -61,9 +62,23 @@ export function WorkersSection({
   }
 
   const workers = query.data?.results ?? [];
+  const workerLimit = bootstrap?.billing.plan_limits.find(
+    (item) => item.code === 'workers',
+  );
 
   return (
     <div>
+      {workerLimit ? (
+        <p className="mb-4 text-sm text-muted" role="status">
+          {workerLimit.remaining === null
+            ? 'Tu plan no limita los trabajadores activos.'
+            : workerLimit.remaining === 0
+              ? `Alcanzaste el límite de ${workerLimit.limit} trabajadores activos.`
+              : workerLimit.remaining === 1
+                ? 'Te queda 1 trabajador activo disponible.'
+                : `Te quedan ${workerLimit.remaining} trabajadores activos disponibles.`}
+        </p>
+      ) : null}
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div className="grid flex-1 gap-3 sm:grid-cols-[1fr_12rem]">
           <Field label="Buscar" htmlFor="worker-search">
@@ -98,7 +113,11 @@ export function WorkersSection({
 
       {query.isError ? (
         <ErrorBanner
-          message="No se pudieron cargar los trabajadores."
+          message={
+            query.error instanceof ApiError
+              ? query.error.message
+              : 'No se pudieron cargar los trabajadores.'
+          }
           onRetry={() => void query.refetch()}
         />
       ) : null}
@@ -185,6 +204,7 @@ export function WorkersSection({
           }}
           onSaved={() => {
             void queryClient.invalidateQueries({ queryKey: ['workers', company?.id ?? ''] });
+            void refreshBootstrap();
           }}
         />
       ) : null}

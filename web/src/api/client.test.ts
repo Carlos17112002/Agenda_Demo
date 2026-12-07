@@ -79,6 +79,21 @@ describe('ApiClient', () => {
     });
   });
 
+  test.each([
+    [402, 'No pudimos completar la acción. Revisa el plan, sus límites o el método de pago.'],
+    [404, 'No encontramos lo que buscabas. Puede que ya no esté disponible.'],
+    [500, 'Estamos teniendo un problema. Inténtalo nuevamente en unos momentos.'],
+  ])('presenta un mensaje entendible para un error %s sin detalle', async (status, message) => {
+    server.use(
+      http.get('http://api.test/api/v1/failure/', () => new HttpResponse(null, { status })),
+    );
+
+    await expect(makeClient().get('/api/v1/failure/')).rejects.toMatchObject({
+      status,
+      message,
+    });
+  });
+
   test('hace un solo refresh para solicitudes concurrentes con 401', async () => {
     let access = 'expired';
     let refreshCalls = 0;

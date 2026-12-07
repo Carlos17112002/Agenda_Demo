@@ -1,13 +1,15 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { queryKeys } from '../../api/queryKeys';
 import { inventoryApi } from '../../api/runtime';
 import { useAuth } from '../../auth/AuthProvider';
 import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
+import { Dialog } from '../../components/ui/Dialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
-import { Field, Input, Select } from '../../components/ui/Field';
+import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { Pagination } from '../../components/ui/Pagination';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { formatMoney } from '../../lib/format';
@@ -15,6 +17,17 @@ import { useDebouncedValue } from '../../lib/useDebouncedValue';
 
 export function InventoryStockTab() {
   const { company } = useAuth();
+  const { can } = useAuth();
+  const companyId = company?.id ?? '';
+  const canWrite = can('inventory.write');
+  const queryClient = useQueryClient();
+  const [movementOpen, setMovementOpen] = useState(false);
+  const [movementKind, setMovementKind] = useState<'internal_consumption' | 'loss' | 'expired' | 'damaged'>('internal_consumption');
+  const [productId, setProductId] = useState('');
+  const [movementWarehouse, setMovementWarehouse] = useState('');
+  const [quantity, setQuantity] = useState('1');
+  const [note, setNote] = useState('');
+  const [movementError, setMovementError] = useState('');
   const [search, setSearch] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [onlyLow, setOnlyLow] = useState(false);
@@ -37,10 +50,29 @@ export function InventoryStockTab() {
     enabled: Boolean(company),
   });
   const rows = query.data?.results ?? [];
+  const products = useQuery({
+    queryKey: queryKeys.inventoryProducts(companyId, { kind: 'stock', active: true }),
+    queryFn: () => inventoryApi.listProducts({ kind: 'stock', active: true }),
+    enabled: Boolean(company && canWrite && movementOpen),
+  });
+  const movementMutation = useMutation({
+    mutationFn: () => inventoryApi.createMovement({
+      warehouse: movementWarehouse, product: productId, kind: movementKind, quantity, note: note.trim(),
+    }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.inventoryStock(companyId, params) });
+      await queryClient.invalidateQueries({ queryKey: ['inventory-stock', companyId] });
+      setMovementOpen(false);
+      setNote('');
+      setMovementError('');
+    },
+    onError: () => setMovementError('No se pudo registrar el movimiento. Revisa el saldo y los datos.'),
+  });
 
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-end gap-2">
+        {canWrite ? <Button onClick={() => { setMovementWarehouse(warehouseId); setMovementOpen(true); }}>Registrar consumo o merma</Button> : null}
         <Field label="Buscar" htmlFor="stock-search" className="min-w-[220px]">
           <Input
             id="stock-search"
@@ -137,6 +169,33 @@ export function InventoryStockTab() {
           {query.data ? <Pagination page={page} count={query.data.count} onPage={setPage} /> : null}
         </>
       )}
+      <Dialog open={movementOpen} onOpenChange={setMovementOpen} title="Registrar salida de inventario"
+        description="El movimiento quedará en el Kardex con el usuario, fecha y motivo." footer={
+          <><Button variant="secondary" onClick={() => setMovementOpen(false)}>Cancelar</Button>
+            <Button loading={movementMutation.isPending} disabled={!productId || !movementWarehouse || !quantity || !note.trim()}
+              onClick={() => { setMovementError(''); movementMutation.mutate(); }}>Registrar</Button></>
+        }>
+        <div className="grid gap-3">
+          <Field label="Tipo" htmlFor="manual-movement-kind"><Select id="manual-movement-kind" value={movementKind}
+            onChange={(event) => setMovementKind(event.target.value as typeof movementKind)}>
+            <option value="internal_consumption">Consumo interno</option><option value="loss">Merma / pérdida</option>
+            <option value="expired">Producto vencido</option><option value="damaged">Producto dañado</option>
+          </Select></Field>
+          <Field label="Producto" htmlFor="manual-movement-product"><Select id="manual-movement-product" value={productId}
+            onChange={(event) => setProductId(event.target.value)}><option value="">Selecciona producto</option>
+            {(products.data?.results ?? []).map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}
+          </Select></Field>
+          <Field label="Bodega" htmlFor="manual-movement-warehouse"><Select id="manual-movement-warehouse" value={movementWarehouse}
+            onChange={(event) => setMovementWarehouse(event.target.value)}><option value="">Selecciona bodega</option>
+            {(warehouses.data?.results ?? []).map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
+          </Select></Field>
+          <Field label="Cantidad" htmlFor="manual-movement-quantity"><Input id="manual-movement-quantity" type="number" min="0.001" step="0.001"
+            value={quantity} onChange={(event) => setQuantity(event.target.value)} /></Field>
+          <Field label="Motivo obligatorio" htmlFor="manual-movement-note"><Textarea id="manual-movement-note" value={note}
+            onChange={(event) => setNote(event.target.value)} maxLength={240} /></Field>
+          {movementError ? <ErrorBanner message={movementError} /> : null}
+        </div>
+      </Dialog>
     </div>
   );
 }

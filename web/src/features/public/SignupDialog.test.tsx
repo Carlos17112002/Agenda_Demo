@@ -60,6 +60,9 @@ describe('SignupDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Crear cuenta' }));
 
     expect(await screen.findByText('Revisa tu correo')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Crea tu primera sucursal, servicio y horario de atención/),
+    ).toBeInTheDocument();
     expect(received[0]?.consent).toBe(true);
   });
 });

@@ -63,6 +63,8 @@ class _BillingActivationScreenState extends State<BillingActivationScreen>
     final bootstrap = app.bootstrap;
     final amount = bootstrap?.billingAmount;
     final currency = bootstrap?.billingCurrency;
+    final scheme = Theme.of(context).colorScheme;
+    final primary = scheme.primary;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -71,50 +73,110 @@ class _BillingActivationScreenState extends State<BillingActivationScreen>
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   const AppLogo(),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 28),
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      color: primary.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.payment_rounded,
+                      size: 32,
+                      color: primary,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
                   Text(
                     'Activa el cobro de tu plan',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w800,
+                      color: scheme.onSurface,
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Text(
                     'Para usar ${bootstrap?.companyName ?? 'tu empresa'} en la app '
                     'necesitamos un método de pago. El primer cobro se hará al '
                     'terminar la prueba del plan.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: context.palette.muted, height: 1.4),
+                    style: TextStyle(
+                      color: context.palette.muted,
+                      height: 1.5,
+                      fontSize: 14,
+                    ),
                   ),
                   const SizedBox(height: 22),
-                  SurfaceCard(
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: context.palette.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: primary.withValues(alpha: 0.35)),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          bootstrap?.billingPlanName ?? 'Plan actual',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.confirmation_number_rounded,
+                              size: 18,
+                              color: primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                bootstrap?.billingPlanName ?? 'Plan actual',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 6),
                         Text(
                           amount == null ? 'Precio pendiente' : '$amount $currency',
-                          style: TextStyle(color: context.palette.muted, fontSize: 13),
+                          style: TextStyle(
+                            color: primary,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 18,
+                          ),
                         ),
                         if (bootstrap?.nextChargeAt != null) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            'Primer cobro: ${_date(bootstrap!.nextChargeAt!)}',
-                            style: TextStyle(color: context.palette.muted, fontSize: 12),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.schedule_rounded,
+                                size: 16,
+                                color: context.palette.muted,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Primer cobro: ${_date(bootstrap!.nextChargeAt!)}',
+                                  style: TextStyle(
+                                    color: context.palette.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ],
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 24),
                   FilledButton.icon(
                     onPressed: app.busy ? null : _openCheckout,
                     icon: const Icon(Icons.credit_card_rounded),

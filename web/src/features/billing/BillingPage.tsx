@@ -153,12 +153,13 @@ export function BillingPage() {
         {data.requires_payment_method ? (
           <section className="rounded-xl border border-brand/40 bg-brand-soft p-6">
             <h2 className="text-lg font-semibold text-ink">
-              Registra un método de pago para continuar
+              Registra una tarjeta para seguir usando los módulos de tu empresa
             </h2>
             <p className="mt-2 text-sm text-muted">
               Tu plan {data.plan?.name ?? ''} se cobrará{' '}
               {data.plan ? money(data.plan.price, data.plan.currency) : ''} al finalizar
-              el período de prueba. Sin tarjeta no puedes usar el panel ni la app.
+              el período de prueba. Sin tarjeta no puedes usar la agenda, clientes, equipo ni
+              los demás módulos.
             </p>
             <p className="mt-2 text-xs text-muted">
               La página pública de reservas sigue funcionando mientras regularizas el cobro.

@@ -68,6 +68,16 @@ export type BlockedSlot = {
 
 export type BlockedSlotInput = Omit<BlockedSlot, 'id'>;
 
+export type BranchClosure = {
+  id: UUID;
+  branch: UUID;
+  starts_at: ISODateTime;
+  ends_at: ISODateTime;
+  reason: string;
+};
+
+export type BranchClosureInput = Omit<BranchClosure, 'id'>;
+
 type ListParams = { worker?: UUID; branch?: UUID; page?: number };
 
 type CrudApi<T, TInput> = {
@@ -99,6 +109,7 @@ export function createTeamApi(client: ApiClient) {
     breaks: crud<Break, BreakInput>(client, '/api/v1/breaks/'),
     timeOff: crud<TimeOff, TimeOffInput>(client, '/api/v1/time-off/'),
     blockedSlots: crud<BlockedSlot, BlockedSlotInput>(client, '/api/v1/blocked-slots/'),
+    branchClosures: crud<BranchClosure, BranchClosureInput>(client, '/api/v1/branch-closures/'),
   };
 }
 

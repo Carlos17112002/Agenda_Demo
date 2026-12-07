@@ -21,6 +21,7 @@ const assetFixture = {
   description: '',
   category: null,
   category_name: null,
+  category_path: '',
   unit: 'unit',
   unit_display: 'Unidad',
   cost: '150000.00',

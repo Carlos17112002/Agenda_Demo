@@ -66,42 +66,47 @@ export function LoginPage() {
                 <h2 className="mt-3 text-2xl font-extrabold tracking-tight">Tu agenda, en orden.</h2>
               </div>
             </div>
-            <span className="block h-1 w-10 rounded-full bg-brand" aria-hidden="true" />
-            <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-ink">
+            <div className="relative mb-8">
+              <span className="block h-1 w-10 rounded-full bg-brand" aria-hidden="true" />
+              <div className="absolute -inset-1.5 bg-brand/10 rounded-full blur" />
+            </div>
+            <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink">
               Bienvenido de nuevo
             </h1>
             <p className="mt-1.5 text-sm text-muted">Accede con tu cuenta de la empresa.</p>
 
-            <form className="mt-6 space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
+            <form className="mt-8 space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
               {submitError ?? authError ? (
                 <ErrorBanner message={submitError ?? authError ?? ''} />
               ) : null}
-              <Field label="Correo" htmlFor="login-email" error={errors.email?.message}>
-                <Input
-                  id="login-email"
-                  type="email"
-                  autoComplete="email"
-                  {...register('email')}
-                />
-              </Field>
-              <Field
-                label="Contraseña"
-                htmlFor="login-password"
-                error={errors.password?.message}
-              >
-                <Input
-                  id="login-password"
-                  type="password"
-                  autoComplete="current-password"
-                  {...register('password')}
-                />
-              </Field>
-              <Button type="submit" loading={isSubmitting} loadingLabel="Entrando…" className="w-full">
+              <div className="rounded-xl border border-line bg-panel p-6 shadow-sm">
+                <Field label="Correo" htmlFor="login-email" error={errors.email?.message}>
+                  <Input
+                    id="login-email"
+                    type="email"
+                    autoComplete="email"
+                    {...register('email')}
+                  />
+                </Field>
+                <Field
+                  label="Contraseña"
+                  htmlFor="login-password"
+                  error={errors.password?.message}
+                >
+                  <Input
+                    id="login-password"
+                    type="password"
+                    autoComplete="current-password"
+                    {...register('password')}
+                  />
+                </Field>
+              </div>
+              <Button type="submit" loading={isSubmitting} loadingLabel="Entrando…" className="w-full mt-4">
                 Entrar
               </Button>
             </form>
 
-            <p className="mt-4 text-center text-sm text-muted">
+            <p className="mt-6 text-center text-sm text-muted">
               ¿Aún no tienes cuenta?{' '}
               <Link to="/precios" className="font-medium text-brand hover:underline">
                 Ver planes

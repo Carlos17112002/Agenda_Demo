@@ -4,7 +4,9 @@ from rest_framework import serializers
 
 from apps.customers.models import Customer
 from apps.catalog.models import Service
-from apps.inventory.models import Product, ProductVariant, StockBatch, Warehouse
+from apps.inventory.models import (
+    CustomerReturn, CustomerReturnLine, Product, ProductVariant, StockBatch, Warehouse,
+)
 from apps.tenancy.models import Branch
 
 from .models import CashSession, Expense, PaymentRecord, Sale, SaleLine
@@ -72,6 +74,7 @@ class SaleSerializer(serializers.ModelSerializer):
     created_by_email = serializers.EmailField(source="created_by.email", read_only=True, allow_null=True)
     lines = SaleLineSerializer(many=True, read_only=True)
     payments = PaymentSerializer(many=True, read_only=True)
+    inventory_returns = serializers.SerializerMethodField()
 
     class Meta:
         model = Sale
@@ -79,7 +82,7 @@ class SaleSerializer(serializers.ModelSerializer):
                   "warehouse", "warehouse_name", "status", "status_display", "subtotal", "discount",
                   "total", "tax_breakdown", "paid_total", "balance", "notes", "completed_at",
                   "canceled_at", "canceled_reason", "created_by_email", "lines", "payments",
-                  "created_at", "updated_at"]
+                  "created_at", "updated_at", "inventory_returns"]
         read_only_fields = fields
 
     def get_customer_name(self, obj):
@@ -88,6 +91,30 @@ class SaleSerializer(serializers.ModelSerializer):
     def get_tax_breakdown(self, obj):
         breakdown = obj.tax_breakdown
         return {"base": f"{breakdown['base']:.2f}", "tax": f"{breakdown['tax']:.2f}"}
+
+    def get_inventory_returns(self, obj):
+        return CustomerReturnSerializer(obj.inventory_returns.all(), many=True).data
+
+
+class CustomerReturnLineSerializer(serializers.ModelSerializer):
+    sale_line = serializers.UUIDField(source="sale_line_id", read_only=True)
+    product_name = serializers.CharField(source="sale_line.product.name", read_only=True)
+    batch_code = serializers.CharField(source="batch.lot_code", read_only=True, allow_null=True)
+
+    class Meta:
+        model = CustomerReturnLine
+        fields = ["id", "sale_line", "product_name", "quantity", "batch", "batch_code", "serials"]
+        read_only_fields = fields
+
+
+class CustomerReturnSerializer(serializers.ModelSerializer):
+    lines = CustomerReturnLineSerializer(many=True, read_only=True)
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True, allow_null=True)
+
+    class Meta:
+        model = CustomerReturn
+        fields = ["id", "sale", "reason", "created_by_email", "created_at", "lines"]
+        read_only_fields = fields
 
 
 class SaleLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
@@ -158,6 +185,22 @@ class PaymentInputSerializer(RejectCompanyMixin, serializers.Serializer):
 
 class CompleteSaleSerializer(RejectCompanyMixin, serializers.Serializer):
     payments = PaymentInputSerializer(many=True, required=False, default=list)
+
+
+class SaleReturnLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
+    sale_line = serializers.PrimaryKeyRelatedField(queryset=SaleLine.objects.all())
+    quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
+    batch = serializers.PrimaryKeyRelatedField(
+        queryset=StockBatch.objects.all(), required=False, allow_null=True,
+    )
+    serials = serializers.ListField(
+        child=serializers.CharField(max_length=120), required=False, allow_empty=True,
+    )
+
+
+class SaleReturnInputSerializer(RejectCompanyMixin, serializers.Serializer):
+    reason = serializers.CharField(max_length=240)
+    lines = SaleReturnLineInputSerializer(many=True, allow_empty=False)
 
 
 class ReasonSerializer(serializers.Serializer):

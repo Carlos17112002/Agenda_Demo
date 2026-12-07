@@ -3,7 +3,7 @@ import type { Paginated, UUID } from './types';
 
 export type PurchaseStatus =
   | 'draft' | 'ordered' | 'partially_received' | 'received' | 'canceled';
-export type PaymentStatus = 'pending' | 'partial' | 'paid';
+export type PaymentStatus = 'pending' | 'partial' | 'paid' | 'credit';
 
 export type SupplierOption = { id: UUID; name: string; active: boolean };
 
@@ -29,6 +29,10 @@ export type PurchaseLine = {
   quantity: string;
   received_quantity: string;
   pending_quantity: string;
+  returned_quantity: string;
+  returnable_quantity: string;
+  return_batches: { id: UUID; lot_code: string; returnable_quantity: string }[];
+  return_serials: string[];
   unit_cost: string;
   lot_code: string;
   expires_on: string | null;
@@ -57,9 +61,11 @@ export type PurchaseOrder = {
   total: string;
   paid_amount: string;
   balance_due: string;
+  supplier_credit: string;
   payment_status: PaymentStatus;
   payment_status_display: string;
   payments: SupplierPayment[];
+  supplier_returns: SupplierReturn[];
   created_by_email: string | null;
   created_at: string;
   updated_at: string;
@@ -106,6 +112,29 @@ export type PaymentInput = {
   reference?: string;
 };
 
+export type SupplierReturnLine = {
+  id: UUID;
+  purchase_line: UUID;
+  product_name: string;
+  quantity: string;
+  batch: UUID | null;
+  batch_code: string | null;
+};
+
+export type SupplierReturn = {
+  id: UUID;
+  purchase: UUID;
+  reason: string;
+  created_by_email: string | null;
+  created_at: string;
+  lines: SupplierReturnLine[];
+};
+
+export type SupplierReturnInput = {
+  reason: string;
+  lines: { purchase_line: UUID; quantity: string; batch?: UUID | null; serials?: string[] }[];
+};
+
 export function createPurchasesApi(client: ApiClient) {
   return {
     list: (params: PurchaseListParams = {}) =>
@@ -117,6 +146,8 @@ export function createPurchasesApi(client: ApiClient) {
       client.post<PurchaseOrder>(`/api/v1/purchases/${id}/submit/`, {}),
     receive: (id: UUID, payload: { lines?: ReceiptLineInput[]; note?: string }) =>
       client.post<PurchaseOrder>(`/api/v1/purchases/${id}/receive/`, payload),
+    returnGoods: (id: UUID, payload: SupplierReturnInput) =>
+      client.post<PurchaseOrder>(`/api/v1/purchases/${id}/returns/`, payload),
     pay: (id: UUID, payload: PaymentInput) =>
       client.post<SupplierPayment>(`/api/v1/purchases/${id}/payments/`, payload),
     cancel: (id: UUID, reason: string) =>

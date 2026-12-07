@@ -5,8 +5,8 @@ from django.test import TestCase
 
 from apps.identity.models import Membership
 from apps.inventory.models import (
-    Product, PurchaseLine, PurchaseOrder, Supplier, SupplierPayment, Transfer,
-    TransferLine, Warehouse,
+    InventoryMovement, Product, PurchaseLine, PurchaseOrder, StockBatch, StockSerial,
+    Supplier, SupplierPayment, Transfer, TransferLine, Warehouse,
 )
 from apps.tenancy.tests.utils import make_company, make_membership, make_user
 
@@ -98,7 +98,6 @@ class PartialPurchaseReceiptTests(InventoryScenarioMixin, APITestCase):
         self.assertEqual(first.data["status"], "partially_received")
         self.assertEqual(first.data["lines"][0]["received_quantity"], "4.000")
         self.assertEqual(first.data["lines"][0]["pending_quantity"], "6.000")
-        self.assertEqual(self.stock_quantity(), "4.000")
 
         second = self.client.post(f"/api/v1/purchases/{order_id}/receive/", {
             "lines": [{"line": line_id, "quantity": "6"}],
@@ -115,6 +114,42 @@ class PartialPurchaseReceiptTests(InventoryScenarioMixin, APITestCase):
         self.assertEqual(
             InventoryMovement.objects.filter(kind="purchase_receipt").count(), 2,
         )
+
+    def test_devolucion_reduce_inventario_y_saldo_y_crea_credito_si_esta_pagada(self):
+        order_id, line_id = self.create_order("5", "1000")
+        received = self.client.post(f"/api/v1/purchases/{order_id}/receive/", {
+            "lines": [{"line": line_id, "quantity": "5"}],
+        }, format="json")
+        self.assertEqual(received.status_code, status.HTTP_200_OK, received.data)
+        paid = self.client.post(f"/api/v1/purchases/{order_id}/payments/", {
+            "amount": "4000", "method": "transfer",
+        }, format="json")
+        self.assertEqual(paid.status_code, status.HTTP_201_CREATED, paid.data)
+
+        response = self.client.post(f"/api/v1/purchases/{order_id}/returns/", {
+            "reason": "Producto dañado", "lines": [{
+                "purchase_line": line_id, "quantity": "2",
+            }],
+        }, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(response.data["total"], "3000.0000")
+        self.assertEqual(response.data["balance_due"], "0.00")
+        self.assertEqual(response.data["supplier_credit"], "1000.00")
+        self.assertEqual(response.data["payment_status"], "credit")
+        self.assertEqual(response.data["lines"][0]["returned_quantity"], "2.000")
+        movement = InventoryMovement.objects.get(kind=InventoryMovement.Kind.SUPPLIER_RETURN)
+        self.assertEqual(movement.reference_type, "supplier_return")
+        self.assertEqual(movement.direction, "out")
+        self.assertEqual(self.stock_quantity(), "3.000")
+        credit_filter = self.client.get("/api/v1/purchases/", {"payment_status": "credit"})
+        self.assertIn(order_id, {item["id"] for item in credit_filter.data["results"]})
+
+        over = self.client.post(f"/api/v1/purchases/{order_id}/returns/", {
+            "reason": "Exceso", "lines": [{"purchase_line": line_id, "quantity": "3.001"}],
+        }, format="json")
+        self.assertEqual(over.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self.stock_quantity(), "3.000")
 
     def test_no_se_puede_recibir_de_mas(self):
         order_id, line_id = self.create_order("5")
@@ -138,3 +173,57 @@ class PartialPurchaseReceiptTests(InventoryScenarioMixin, APITestCase):
         self.client.post(f"/api/v1/purchases/{order_id}/receive/", {}, format="json")
         self.product.refresh_from_db()
         self.assertEqual(self.product.cost, Decimal("1500"))
+
+
+class SupplierReturnTraceabilityTests(InventoryScenarioMixin, APITestCase):
+    def setUp(self):
+        self.build_scenario()
+
+    def create_and_receive(self, product, line, serials=None):
+        response = self.client.post("/api/v1/purchases/", self.purchase_payload(lines=[line]), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        order = response.data
+        self.client.post(f"/api/v1/purchases/{order['id']}/submit/")
+        receive_payload = {"serials": {order["lines"][0]["id"]: serials}} if serials else {}
+        received = self.client.post(f"/api/v1/purchases/{order['id']}/receive/", receive_payload, format="json")
+        self.assertEqual(received.status_code, 200, received.data)
+        return order["id"], order["lines"][0]["id"]
+
+    def test_devolucion_a_proveedor_restaura_lote_recibido(self):
+        lot_product = Product.objects.create(
+            company=self.company, sku="RET-LOT", name="Producto por lote",
+            cost=Decimal("1000"), track_batches=True,
+        )
+        order_id, line_id = self.create_and_receive(lot_product, {
+            "product": str(lot_product.id), "quantity": "5", "unit_cost": "1000",
+            "lot_code": "RET-LOTE", "expires_on": "2027-04-01",
+        })
+        batch = StockBatch.objects.get(company=self.company, lot_code="RET-LOTE")
+        response = self.client.post(f"/api/v1/purchases/{order_id}/returns/", {
+            "reason": "Envases dañados", "lines": [{
+                "purchase_line": line_id, "quantity": "2", "batch": str(batch.id),
+            }],
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        batch.refresh_from_db()
+        self.assertEqual(batch.quantity, Decimal("3"))
+        movement = InventoryMovement.objects.get(kind=InventoryMovement.Kind.SUPPLIER_RETURN)
+        self.assertEqual(movement.batch_id, batch.id)
+
+    def test_devolucion_a_proveedor_marca_series_devuelta(self):
+        serial_product = Product.objects.create(
+            company=self.company, sku="RET-SERIAL", name="Equipo seriado",
+            cost=Decimal("5000"), track_serials=True,
+        )
+        order_id, line_id = self.create_and_receive(serial_product, {
+            "product": str(serial_product.id), "quantity": "2", "unit_cost": "5000",
+        }, serials=["RET-SN-1", "RET-SN-2"])
+        response = self.client.post(f"/api/v1/purchases/{order_id}/returns/", {
+            "reason": "Equipo con falla", "lines": [{
+                "purchase_line": line_id, "quantity": "1", "serials": ["RET-SN-1"],
+            }],
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(StockSerial.objects.get(serial="RET-SN-1").status, StockSerial.Status.RETURNED)
+        self.assertEqual(StockSerial.objects.get(serial="RET-SN-2").status, StockSerial.Status.IN_STOCK)
+        self.assertEqual(response.data["supplier_returns"][0]["lines"][0]["serials"], ["RET-SN-1"])

@@ -93,11 +93,37 @@ def change_plan(subscription, plan, *, actor=None):
                     .get(pk=subscription.pk))
     if subscription.ended_at:
         raise InvalidSubscriptionState("La suscripción ya finalizó.")
-    plan = Plan.objects.get(pk=plan.pk)
+    plan = (Plan.objects.select_for_update().prefetch_related("features")
+            .get(pk=plan.pk))
     if not plan.active:
         raise InvalidPlan("El plan seleccionado no está activo.")
     if subscription.plan_id == plan.pk:
         return subscription
+    Company.objects.select_for_update().get(pk=subscription.company_id)
+    from apps.billing.gating import LIMIT_LABELS
+    from apps.tenancy.models import Branch
+    from apps.workforce.models import WorkerProfile
+
+    counts = {
+        "branches": Branch.objects.filter(company_id=subscription.company_id, active=True).count(),
+        "workers": WorkerProfile.objects.filter(
+            company_id=subscription.company_id, active=True,
+        ).count(),
+    }
+    for code, count in counts.items():
+        feature = next(
+            (row for row in plan.features.all() if row.code == code and row.enabled),
+            None,
+        )
+        limit = feature.limit_value if feature else None
+        if limit is not None and count > limit:
+            label = LIMIT_LABELS[code]
+            raise ValidationError({
+                "plan": (
+                    f"No puedes cambiar al plan {plan.name}: tienes {count} {label} "
+                    f"y el nuevo límite es {limit}."
+                )
+            })
     previous = subscription.plan
     subscription.plan = plan
     subscription.save(update_fields=["plan", "updated_at"])

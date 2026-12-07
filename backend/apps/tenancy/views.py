@@ -9,16 +9,27 @@ from rest_framework.views import APIView
 
 from apps.audit.services import record_event
 from apps.identity.models import PermissionGrant
+
 from .api import TenantModelViewSet
 from .branding import branding_payload
 from .models import Branch, TenantContext
 from .permissions import (
-    HasTenantContext, HasTenantPermission, IsTenantOwner, has_tenant_permission,
+    HasTenantContext,
+    HasTenantPermission,
+    IsTenantOwner,
+    has_tenant_permission,
 )
 from .serializers import (
-    BranchSerializer, CompanyBrandingSerializer, CompanyLogoSerializer,
-    CompanyRegistrationSerializer, CompanySerializer, PermissionGrantSerializer,
-    ResendVerificationSerializer, TenantContextSerializer, VerifyEmailSerializer,
+    BranchSerializer,
+    BulkActiveUpdateSerializer,
+    CompanyBrandingSerializer,
+    CompanyLogoSerializer,
+    CompanyRegistrationSerializer,
+    CompanySerializer,
+    PermissionGrantSerializer,
+    ResendVerificationSerializer,
+    TenantContextSerializer,
+    VerifyEmailSerializer,
 )
 
 
@@ -152,6 +163,7 @@ class VerifyEmailView(APIView):
 
     def post(self, request):
         from rest_framework_simplejwt.tokens import RefreshToken
+
         from apps.identity.views import user_payload
         serializer = VerifyEmailSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -216,6 +228,7 @@ class BranchViewSet(TenantModelViewSet):
         "list": "branches.read", "retrieve": "branches.read",
         "create": "branches.manage", "update": "branches.manage",
         "partial_update": "branches.manage", "destroy": "branches.manage",
+        "bulk_update": "branches.manage",
     }
     search_fields = ["name", "code", "address"]
     ordering_fields = ["name", "created_at"]
@@ -229,6 +242,12 @@ class BranchViewSet(TenantModelViewSet):
 
     def get_limit_count(self, tenant):
         return Branch.objects.filter(company=tenant, active=True).count()
+
+    @action(detail=False, methods=["patch"], url_path="bulk-update")
+    def bulk_update(self, request):
+        serializer = BulkActiveUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(self.bulk_update_active(**serializer.validated_data))
 
 
 class PermissionGrantViewSet(viewsets.ModelViewSet):

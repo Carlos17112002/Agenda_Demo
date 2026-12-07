@@ -13,6 +13,37 @@ def generate_public_code():
     return "".join(secrets.choice(PUBLIC_CODE_ALPHABET) for _ in range(10))
 
 
+class BookingSeries(TenantScopedModel):
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Activa"
+        CANCELED = "canceled", "Cancelada"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name="booking_series")
+    customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT, related_name="booking_series")
+    service = models.ForeignKey("catalog.Service", on_delete=models.PROTECT, related_name="booking_series")
+    worker = models.ForeignKey("workforce.WorkerProfile", on_delete=models.PROTECT, related_name="booking_series")
+    start_at = models.DateTimeField()
+    interval_weeks = models.PositiveSmallIntegerField(default=1)
+    occurrence_count = models.PositiveSmallIntegerField()
+    notes = models.TextField(blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.ACTIVE)
+    created_by = models.ForeignKey(
+        "identity.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="booking_series_created",
+    )
+
+    class Meta:
+        ordering = ["-start_at"]
+        indexes = [models.Index(fields=["company", "branch", "start_at"])]
+        constraints = [
+            models.CheckConstraint(condition=Q(interval_weeks__gte=1, interval_weeks__lte=4),
+                                   name="booking_series_interval_weeks_valid"),
+            models.CheckConstraint(condition=Q(occurrence_count__gte=2, occurrence_count__lte=13),
+                                   name="booking_series_occurrences_valid"),
+        ]
+
+
 class Booking(TenantScopedModel):
     """Appointment with immutable service snapshots and reserved buffer blocks."""
 
@@ -49,6 +80,11 @@ class Booking(TenantScopedModel):
         "identity.User", null=True, blank=True,
         on_delete=models.SET_NULL, related_name="bookings_created",
     )
+    recurrence_series = models.ForeignKey(
+        BookingSeries, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="occurrences",
+    )
+    recurrence_index = models.PositiveSmallIntegerField(null=True, blank=True)
 
     service_name = models.CharField(max_length=160)
     duration_minutes = models.PositiveSmallIntegerField()
@@ -68,7 +104,16 @@ class Booking(TenantScopedModel):
             models.CheckConstraint(condition=Q(end_at__gt=F("start_at")), name="booking_end_after_start"),
             models.CheckConstraint(condition=Q(block_start__lte=F("start_at")), name="booking_block_starts_before_service"),
             models.CheckConstraint(condition=Q(block_end__gte=F("end_at")), name="booking_block_ends_after_service"),
+            models.CheckConstraint(
+                condition=(Q(recurrence_series__isnull=True, recurrence_index__isnull=True)
+                           | Q(recurrence_series__isnull=False, recurrence_index__gte=1)),
+                name="booking_recurrence_fields_consistent",
+            ),
         ]
+        constraints += [models.UniqueConstraint(
+            fields=["recurrence_series", "recurrence_index"],
+            name="unique_booking_recurrence_index",
+        )]
 
     def __str__(self):
         return f"{self.public_code} {self.service_name} {self.start_at:%Y-%m-%d %H:%M}"

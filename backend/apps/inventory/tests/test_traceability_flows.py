@@ -60,6 +60,31 @@ class ManualMovementTraceabilityTest(InventoryScenarioMixin, TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
 
+    def test_merma_tipada_exige_motivo_y_registra_salida_auditable(self):
+        self.movement(self.product, "entry", 5, unit_cost="1000")
+
+        missing_note = self.movement(self.product, "loss", 1)
+        self.assertEqual(missing_note.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("note", missing_note.data)
+
+        response = self.movement(self.product, "loss", 1, note="Envase roto en bodega")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(response.data["kind"], "loss")
+        self.assertEqual(response.data["direction"], "out")
+        self.assertEqual(response.data["note"], "Envase roto en bodega")
+        self.assertEqual(response.data["balance_after"], "4.000")
+
+    def test_consumo_interno_tipado_sale_de_stock(self):
+        self.movement(self.product, "entry", 3, unit_cost="1000")
+
+        response = self.movement(
+            self.product, "internal_consumption", 1, note="Uso interno del equipo",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(response.data["direction"], "out")
+        self.assertEqual(response.data["balance_after"], "2.000")
+
 
 class PurchaseReceiptTraceabilityTest(InventoryScenarioMixin, TestCase):
     def setUp(self):

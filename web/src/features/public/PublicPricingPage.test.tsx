@@ -19,6 +19,23 @@ const planFixture = {
 
 function renderPage() {
   writeConsent(true);
+  server.use(
+    http.get('*/api/v1/public/legal/', () =>
+      HttpResponse.json({
+        legal_name: 'AGENDA',
+        tax_id: '',
+        address: '',
+        contact_email: 'ventas@example.com',
+        phone: '',
+        terms_version: '1',
+        privacy_version: '1',
+        cookie_version: '1',
+        effective_date: '2026-01-01',
+        updated_at: null,
+        complete: false,
+      }),
+    ),
+  );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
@@ -32,6 +49,21 @@ function renderPage() {
 }
 
 describe('PublicPricingPage', () => {
+  test('ofrece contacto cuando todavía no hay planes publicados', async () => {
+    server.use(
+      http.get('http://api.test/api/v1/plans/', () =>
+        HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
+      ),
+    );
+    renderPage();
+
+    expect(await screen.findByText('Todavía no hay planes publicados')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Consultar por correo' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('mailto:ventas@example.com'),
+    );
+  });
+
   test('lista los planes públicos y abre el formulario de contratación', async () => {
     server.use(
       http.get('http://api.test/api/v1/plans/', () =>
@@ -39,6 +71,11 @@ describe('PublicPricingPage', () => {
       ),
     );
     renderPage();
+
+    expect(
+      await screen.findByRole('link', { name: 'Consultar por varias sucursales' }),
+    ).toHaveAttribute('href', expect.stringContaining('mailto:ventas@example.com'));
+    expect(screen.getByText('Diseñada para negocios que atienden por agenda')).toBeInTheDocument();
 
     expect(await screen.findByText('Básico')).toBeInTheDocument();
     expect(screen.getByText('CLP 19.990')).toBeInTheDocument();

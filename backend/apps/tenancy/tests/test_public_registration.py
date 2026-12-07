@@ -2,6 +2,7 @@ import re
 from urllib.parse import unquote
 
 from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -16,14 +17,16 @@ from apps.tenancy.models import Company
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class PublicRegistrationTests(TestCase):
     def setUp(self):
+        cache.clear()
         mail.outbox.clear()
         self.client = APIClient()
+        self.signup_plan = make_plan("signup-basic")
 
     def register(self, **overrides):
         payload = {
             "company_name": "Barbería Central", "email": "dueno@example.com",
             "password": "Strong-Horse-Battery-483!", "first_name": "Dueña",
-            "consent": True,
+            "consent": True, "plan": self.signup_plan.code,
         }
         payload.update(overrides)
         return self.client.post("/api/v1/auth/register-company/", payload, format="json")
@@ -88,6 +91,16 @@ class PublicRegistrationTests(TestCase):
         response = self.register(plan="viejo")
         self.assertEqual(response.status_code, 400)
         self.assertIn("plan", response.data)
+
+    def test_registration_requires_an_explicit_plan(self):
+        response = self.client.post("/api/v1/auth/register-company/", {
+            "company_name": "Sin plan", "email": "sin-plan@example.com",
+            "password": "Strong-Horse-Battery-483!", "consent": True,
+        }, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("plan", response.data)
+        self.assertFalse(Company.objects.filter(name="Sin plan").exists())
 
     def test_verification_activates_user_and_starts_chosen_plan(self):
         plan = make_plan("pro-trial", trial_days=21)

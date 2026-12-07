@@ -27,6 +27,10 @@ export type Booking = {
   public_code: string;
   canceled_at: ISODateTime | null;
   canceled_reason: string;
+  recurrence_series: UUID | null;
+  recurrence_index: number | null;
+  recurrence_count: number | null;
+  recurrence_interval_weeks: number | null;
   created_at: ISODateTime;
   updated_at: ISODateTime;
 };
@@ -51,6 +55,24 @@ export type BookingCreateInput = {
   worker: UUID;
   start_at: ISODateTime;
   notes?: string;
+};
+
+export type RecurringBookingCreateInput = BookingCreateInput & {
+  interval_weeks: number;
+  occurrence_count: number;
+};
+
+export type BookingSeriesResult = {
+  id: UUID;
+  status: 'active' | 'canceled';
+  interval_weeks: number;
+  occurrence_count: number;
+  bookings: Booking[];
+};
+
+export type CancelBookingSeriesResult = {
+  canceled_count: number;
+  bookings: Booking[];
 };
 
 export type AvailabilityParams = {
@@ -90,6 +112,14 @@ export function createAgendaApi(client: ApiClient) {
 
     createBooking: (input: BookingCreateInput) =>
       client.post<Booking>('/api/v1/bookings/', input),
+
+    createRecurringBooking: (input: RecurringBookingCreateInput) =>
+      client.post<BookingSeriesResult>('/api/v1/bookings/recurring/', input),
+
+    cancelBookingSeries: (id: UUID, reason = '') =>
+      client.post<CancelBookingSeriesResult>(
+        `/api/v1/bookings/${id}/cancel-series/`, reason ? { reason } : {},
+      ),
 
     rescheduleBooking: (id: UUID, input: RescheduleInput) =>
       client.post<Booking>(`/api/v1/bookings/${id}/reschedule/`, input),

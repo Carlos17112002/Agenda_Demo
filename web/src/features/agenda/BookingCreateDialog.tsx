@@ -25,6 +25,8 @@ const schema = z
     worker: z.string().min(1, 'Selecciona un trabajador.'),
     date: z.string().min(1, 'Selecciona un día.'),
     notes: z.string().max(2000, 'Máximo 2000 caracteres.'),
+    intervalWeeks: z.enum(['', '1', '2', '3', '4']),
+    occurrenceCount: z.string(),
     customerMode: z.enum(['existing', 'new']),
     customerId: z.string(),
     first_name: z.string(),
@@ -47,6 +49,17 @@ const schema = z
         message: 'Ingresa el nombre del cliente.',
       });
     }
+    if (values.intervalWeeks) {
+      const count = Number(values.occurrenceCount);
+      const maxCount = Math.floor(90 / (7 * Number(values.intervalWeeks))) + 1;
+      if (!Number.isInteger(count) || count < 2 || count > maxCount) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['occurrenceCount'],
+          message: `Elige entre 2 y ${maxCount} citas dentro de los próximos 90 días.`,
+        });
+      }
+    }
   });
 
 type FormValues = z.infer<typeof schema>;
@@ -57,7 +70,7 @@ type Props = {
   defaultBranchId: string;
   defaultDate: string;
   initialSlot?: CalendarSlot | null;
-  onCreated: (booking: Booking) => void;
+  onCreated: (booking: Booking, occurrenceCount: number) => void;
 };
 
 export function BookingCreateDialog({
@@ -94,6 +107,8 @@ export function BookingCreateDialog({
       worker: '',
       date: defaultDate,
       notes: '',
+      intervalWeeks: '',
+      occurrenceCount: '4',
       customerMode: 'existing',
       customerId: '',
       first_name: '',
@@ -107,6 +122,8 @@ export function BookingCreateDialog({
   const service = watch('service');
   const worker = watch('worker');
   const date = watch('date');
+  const intervalWeeks = watch('intervalWeeks');
+  const occurrenceCount = watch('occurrenceCount');
   const customerMode = watch('customerMode');
   const timezone =
     branches.find((item) => item.id === branch)?.timezone ?? 'America/Santiago';
@@ -119,6 +136,8 @@ export function BookingCreateDialog({
       worker: initialSlot?.workerId ?? '',
       date: initialSlot?.date ?? defaultDate,
       notes: '',
+      intervalWeeks: '',
+      occurrenceCount: '4',
       customerMode: 'existing',
       customerId: '',
       first_name: '',
@@ -198,17 +217,31 @@ export function BookingCreateDialog({
         setValue('customerMode', 'existing');
         setValue('customerId', customer.id);
       }
-      const booking = await agendaApi.createBooking({
+      const bookingInput = {
         branch: values.branch,
         customer: customerId,
         service: values.service,
         worker: values.worker,
         start_at: slot,
         notes: values.notes.trim(),
-      });
+      };
+      let booking: Booking;
+      let createdCount = 1;
+      if (values.intervalWeeks) {
+        const series = await agendaApi.createRecurringBooking({
+          ...bookingInput,
+          interval_weeks: Number(values.intervalWeeks),
+          occurrence_count: Number(values.occurrenceCount),
+        });
+        booking = series.bookings[0];
+        createdCount = series.bookings.length;
+      } else {
+        booking = await agendaApi.createBooking(bookingInput);
+      }
+      if (!booking) throw new Error('La API no devolvió las citas creadas.');
       await queryClient.invalidateQueries({ queryKey: ['bookings', companyId] });
       await queryClient.invalidateQueries({ queryKey: ['availability', companyId] });
-      onCreated(booking);
+      onCreated(booking, createdCount);
       onOpenChange(false);
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
@@ -233,6 +266,9 @@ export function BookingCreateDialog({
   }
 
   const busy = isSubmitting || creatingCustomer;
+  const maxOccurrenceCount = intervalWeeks
+    ? Math.floor(90 / (7 * Number(intervalWeeks))) + 1
+    : 13;
 
   return (
     <Dialog
@@ -247,7 +283,7 @@ export function BookingCreateDialog({
             Cancelar
           </Button>
           <Button type="submit" form="booking-create-form" loading={busy} loadingLabel="Creando…">
-            Crear reserva
+            {intervalWeeks ? `Crear ${occurrenceCount} citas` : 'Crear reserva'}
           </Button>
         </>
       }
@@ -355,6 +391,32 @@ export function BookingCreateDialog({
             </div>
           )}
         </fieldset>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Repetición" htmlFor="booking-repeat-interval">
+            <Select id="booking-repeat-interval" {...register('intervalWeeks')}>
+              <option value="">Una sola vez</option>
+              <option value="1">Cada semana</option>
+              <option value="2">Cada 2 semanas</option>
+              <option value="3">Cada 3 semanas</option>
+              <option value="4">Cada 4 semanas</option>
+            </Select>
+          </Field>
+          {intervalWeeks ? (
+            <Field label="Cantidad de citas" htmlFor="booking-repeat-count" error={errors.occurrenceCount?.message}>
+              <Select id="booking-repeat-count" {...register('occurrenceCount')}>
+                {Array.from({ length: maxOccurrenceCount - 1 }, (_, index) => index + 2).map((count) => (
+                  <option key={count} value={String(count)}>{count} citas</option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
+        </div>
+        {intervalWeeks ? (
+          <p className="-mt-2 text-xs text-muted">
+            Se crearán todas las citas dentro de los próximos 90 días. Si alguna fecha ya no está disponible, no se creará ninguna.
+          </p>
+        ) : null}
 
         <fieldset className="space-y-3">
           <legend className="mb-2 text-sm font-medium text-ink">Cliente</legend>

@@ -25,6 +25,7 @@ export function CustomersPage() {
   const canWrite = can('customers.write');
 
   const [search, setSearch] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
   const [activeFilter, setActiveFilter] = useState<'' | 'true' | 'false'>('');
   const [page, setPage] = useState(1);
@@ -35,6 +36,7 @@ export function CustomersPage() {
 
   const params: CustomerListParams = {
     search: debouncedSearch || undefined,
+    tag: tagFilter.trim() || undefined,
     active: activeFilter === '' ? undefined : activeFilter === 'true',
     page,
     ordering: 'last_name',
@@ -80,7 +82,7 @@ export function CustomersPage() {
         actions={canWrite ? <Button onClick={openCreate}>Nuevo cliente</Button> : null}
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_12rem]">
+      <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_12rem_16rem]">
         <Field label="Buscar" htmlFor="customer-search">
           <Input
             id="customer-search"
@@ -106,6 +108,17 @@ export function CustomersPage() {
             <option value="true">Activos</option>
             <option value="false">Inactivos</option>
           </Select>
+        </Field>
+        <Field label="Etiqueta exacta" htmlFor="customer-tag">
+          <Input
+            id="customer-tag"
+            placeholder="Frecuente"
+            value={tagFilter}
+            onChange={(event) => {
+              setTagFilter(event.target.value);
+              setPage(1);
+            }}
+          />
         </Field>
       </div>
 
@@ -143,6 +156,9 @@ export function CustomersPage() {
                     Documento
                   </th>
                   <th scope="col" className="whitespace-nowrap px-4 py-3">
+                    Etiquetas
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-4 py-3">
                     Estado
                   </th>
                   <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">
@@ -157,8 +173,22 @@ export function CustomersPage() {
                     <td className="whitespace-nowrap px-4 py-3 text-muted">
                       <span className="block">{customer.email || 'Sin correo'}</span>
                       <span className="block text-xs">{customer.phone || 'Sin teléfono'}</span>
+                      {customer.preferred_worker_name ? (
+                        <span className="block text-xs">Habitual: {customer.preferred_worker_name}</span>
+                      ) : null}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-muted">{customer.document_id || '—'}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex max-w-56 flex-wrap gap-1">
+                        {(customer.tags ?? []).length > 0
+                          ? (customer.tags ?? []).map((tag) => (
+                              <span key={tag} className="rounded-full border border-line px-2 py-0.5 text-xs text-muted">
+                                {tag}
+                              </span>
+                            ))
+                          : <span className="text-muted">—</span>}
+                      </div>
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <Badge tone={customer.active ? 'active' : 'inactive'}>
                         {customer.active ? 'Activo' : 'Inactivo'}
@@ -166,7 +196,7 @@ export function CustomersPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <div className="flex justify-end gap-1">
-                        {can('bookings.read') ? (
+                        {can('customers.read') ? (
                           <Button variant="ghost" onClick={() => setHistory(customer)}>
                             Historial
                           </Button>

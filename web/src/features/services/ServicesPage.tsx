@@ -16,6 +16,7 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { formatMoney } from '../../lib/format';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { ServiceFormDialog } from './ServiceFormDialog';
+import { ServiceRecipeDialog } from './ServiceRecipeDialog';
 
 export function ServicesPage() {
   const { company, bootstrap, can } = useAuth();
@@ -29,6 +30,8 @@ export function ServicesPage() {
   const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Service | null>(null);
+  const [recipeService, setRecipeService] = useState<Service | null>(null);
+  const canManageRecipes = can('inventory.write');
 
   const params: ServiceListParams = {
     search: debouncedSearch || undefined,
@@ -171,6 +174,7 @@ export function ServicesPage() {
                       </Badge>
                     </td>
                     <td className="px-4 py-3 text-right">
+                      {canManageRecipes ? <Button variant="ghost" onClick={() => setRecipeService(service)}>Insumos</Button> : null}
                       {canWrite ? (
                         <Button variant="ghost" onClick={() => openEdit(service)}>
                           Editar
@@ -198,6 +202,7 @@ export function ServicesPage() {
           }}
         />
       ) : null}
+      {recipeService ? <ServiceRecipeDialog service={recipeService} open onOpenChange={(next) => { if (!next) setRecipeService(null); }} /> : null}
     </section>
   );
 }

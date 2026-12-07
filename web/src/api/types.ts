@@ -53,6 +53,14 @@ export type BootstrapCompany = CompanySummary & {
 export type BillingSnapshot = {
   requires_payment_method: boolean;
   exempt: boolean;
+  plan_limits: {
+    code: 'branches' | 'workers';
+    label: string;
+    limit: number | null;
+    used: number;
+    remaining: number | null;
+    at_limit: boolean;
+  }[];
   plan: {
     code: string;
     name: string;
@@ -235,7 +243,7 @@ export type RegisterCompanyInput = {
   email: string;
   password: string;
   first_name?: string;
-  plan?: string;
+  plan: string;
   consent?: boolean;
 };
 

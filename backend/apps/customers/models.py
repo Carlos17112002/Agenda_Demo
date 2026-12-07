@@ -12,6 +12,13 @@ class Customer(TenantScopedModel):
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=32, blank=True)
     document_id = models.CharField(max_length=32, blank=True)
+    birth_date = models.DateField(null=True, blank=True)
+    address = models.CharField(max_length=240, blank=True)
+    tags = models.JSONField(default=list, blank=True)
+    preferred_worker = models.ForeignKey(
+        "workforce.WorkerProfile", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="preferred_customers",
+    )
     notes = models.TextField(blank=True)
     active = models.BooleanField(default=True)
 

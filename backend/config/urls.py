@@ -5,8 +5,11 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 from django.views.static import serve
+from django.http import JsonResponse
+from django.db import connection
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from apps.identity.member_views import MembershipViewSet
 from apps.identity.views import (
     LoginView, LogoutView, MeView, PasswordChangeView, PasswordResetConfirmView,
@@ -19,7 +22,7 @@ from apps.bookings.public import (
 from apps.bookings.public_page import PublicBookingPageView
 from apps.billing.views import (
     BillingPaymentMethodViewSet, BillingReconcileView, BillingSnapshotView,
-    FakeCheckoutView, MercadoPagoWebhookView,
+    FakeCheckoutView, InvoicePDFView, MercadoPagoWebhookView,
     PublicPlanViewSet, SaasCompanyViewSet, SaasInvoiceViewSet, SaasPaymentViewSet,
     SaasPlanViewSet, SaasSubscriptionViewSet, SaasSummaryView, SubscriptionInvoiceViewSet,
     SubscriptionPaymentViewSet, SubscriptionViewSet,
@@ -30,7 +33,7 @@ from apps.customers.views import CustomerViewSet
 from apps.legal.views import LegalAcceptView, PublicLegalView, SaasLegalView
 from apps.inventory.views import (
     CategoryViewSet, DocumentViewSet, InventoryMovementViewSet, ProductViewSet,
-    PurchaseOrderViewSet, StockBalanceViewSet, StockBatchViewSet, StockSerialViewSet,
+    PurchaseOrderViewSet, ServiceRecipeItemViewSet, StockBalanceViewSet, StockBatchViewSet, StockSerialViewSet,
     StocktakeViewSet, SupplierViewSet, TransferViewSet, WarehouseViewSet,
 )
 from apps.reports.views import CashSummaryView, ReportExportView, SalesSummaryView
@@ -48,7 +51,8 @@ from apps.tenancy.views import (
     TenantContextViewSet, VerifyEmailView,
 )
 from apps.workforce.views import (
-    BlockedSlotViewSet, BreakViewSet, TimeOffViewSet, WorkerProfileViewSet, WorkingHoursViewSet,
+    BlockedSlotViewSet, BranchClosureViewSet, BreakViewSet, TimeOffViewSet,
+    WorkerProfileViewSet, WorkingHoursViewSet,
 )
 
 router = DefaultRouter()
@@ -64,6 +68,7 @@ router.register("working-hours", WorkingHoursViewSet, basename="working-hours")
 router.register("time-off", TimeOffViewSet, basename="time-off")
 router.register("breaks", BreakViewSet, basename="break")
 router.register("blocked-slots", BlockedSlotViewSet, basename="blocked-slot")
+router.register("branch-closures", BranchClosureViewSet, basename="branch-closure")
 router.register("bookings", BookingViewSet, basename="booking")
 router.register("purchases", PurchaseOrderViewSet, basename="purchase-order")
 router.register("sales", SaleViewSet, basename="sale")
@@ -88,6 +93,7 @@ inventory_router = DefaultRouter()
 inventory_router.register("categories", CategoryViewSet, basename="inventory-category")
 inventory_router.register("products", ProductViewSet, basename="inventory-product")
 inventory_router.register("warehouses", WarehouseViewSet, basename="inventory-warehouse")
+inventory_router.register("service-recipes", ServiceRecipeItemViewSet, basename="inventory-service-recipe")
 inventory_router.register("suppliers", SupplierViewSet, basename="inventory-supplier")
 inventory_router.register("stock", StockBalanceViewSet, basename="inventory-stock")
 inventory_router.register("movements", InventoryMovementViewSet, basename="inventory-movement")
@@ -97,8 +103,20 @@ inventory_router.register("documents", DocumentViewSet, basename="inventory-docu
 inventory_router.register("batches", StockBatchViewSet, basename="inventory-batch")
 inventory_router.register("serials", StockSerialViewSet, basename="inventory-serial")
 
+def health_check(request):
+    db_ok = True
+    try:
+        connection.ensure_connection()
+    except Exception:
+        db_ok = False
+    return JsonResponse({"status": "ok" if db_ok else "error", "database": db_ok})
+
+
 urlpatterns = [
     path(f"{settings.ADMIN_PATH}/", admin.site.urls),
+    path("api/v1/schema/", SpectacularAPIView.as_view(), name="schema"),
+    path("api/v1/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    path("health/", health_check, name="health-check"),
     path("api/v1/auth/token/", LoginView.as_view(), name="token_obtain_pair"),
     path("api/v1/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("api/v1/auth/logout/", LogoutView.as_view(), name="logout"),
@@ -162,6 +180,10 @@ urlpatterns = [
          name="mercadopago-webhook"),
     path("api/v1/billing/reconcile/", BillingReconcileView.as_view(),
          name="billing-reconcile"),
+    path("api/v1/subscription/invoices/<uuid:pk>/pdf/",
+         InvoicePDFView.as_view(), name="subscription-invoice-pdf"),
+    path("api/v1/saas/invoices/<uuid:pk>/pdf/",
+         InvoicePDFView.as_view(), name="saas-invoice-pdf"),
     path("api/v1/", include(router.urls)),
 ]
 

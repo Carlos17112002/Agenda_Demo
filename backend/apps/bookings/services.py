@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 
 from django.conf import settings
@@ -17,7 +17,7 @@ from apps.workforce.models import WorkerProfile
 from .availability import (
     active_overlaps, branch_timezone, validate_search_date, validate_target, worker_slots,
 )
-from .models import Booking
+from .models import Booking, BookingSeries
 
 
 class BookingConflict(APIException):
@@ -64,7 +64,8 @@ def public_reschedule_allowed(booking):
 
 
 def create_booking(*, company, branch, service, worker, customer, start_at,
-                   source=Booking.Source.STAFF, actor=None, notes=""):
+                   source=Booking.Source.STAFF, actor=None, notes="",
+                   recurrence_series=None, recurrence_index=None):
     validate_target(company, branch, service, worker)
     if customer.company_id != company.id or not customer.active:
         raise ValidationError({"customer": "El cliente no pertenece a la empresa o está inactivo."})
@@ -90,14 +91,87 @@ def create_booking(*, company, branch, service, worker, customer, start_at,
             service_name=service.name, duration_minutes=duration, price=service.price,
             buffer_before_minutes=service.buffer_before_minutes,
             buffer_after_minutes=service.buffer_after_minutes,
+            recurrence_series=recurrence_series, recurrence_index=recurrence_index,
             created_by=actor if getattr(actor, "is_authenticated", False) else None,
         )
+        from apps.inventory.services import snapshot_service_recipe
+        snapshot_service_recipe(booking=booking)
         record_event(company=company, actor=actor, action="booking.created", instance=booking,
                      metadata={"source": source, "start_at": start_at.isoformat(),
-                               "worker_id": str(worker.id)})
+                               "worker_id": str(worker.id),
+                               "recurrence_series": str(recurrence_series.id) if recurrence_series else None,
+                               "recurrence_index": recurrence_index})
         queue_booking_notification(booking, Notification.Kind.BOOKING_CREATED)
         push_booking_event(booking, Notification.Kind.BOOKING_CREATED)
     return booking
+
+
+def create_booking_series(*, company, branch, service, worker, customer, start_at,
+                          interval_weeks, occurrence_count, actor=None, notes=""):
+    """Create a finite weekly series atomically, preserving each local wall-clock time."""
+    validate_target(company, branch, service, worker)
+    if customer.company_id != company.id or not customer.active:
+        raise ValidationError({"customer": "El cliente no pertenece a la empresa o está inactivo."})
+    start_at = _aware(branch, start_at)
+    _require_future_start(branch, start_at)
+    tz = branch_timezone(branch)
+    local_start = start_at.astimezone(tz)
+    last_day = local_start.date() + timedelta(weeks=interval_weeks * (occurrence_count - 1))
+    today = timezone.localdate(timezone=tz)
+    from .availability import MAX_LOOKAHEAD_DAYS
+    if last_day > today + timedelta(days=MAX_LOOKAHEAD_DAYS):
+        raise ValidationError({
+            "occurrence_count": f"La última cita debe quedar dentro de {MAX_LOOKAHEAD_DAYS} días.",
+        })
+
+    actor_user = actor if getattr(actor, "is_authenticated", False) else None
+    with transaction.atomic():
+        series = BookingSeries.objects.create(
+            company=company, branch=branch, customer=customer, service=service, worker=worker,
+            start_at=start_at, interval_weeks=interval_weeks, occurrence_count=occurrence_count,
+            notes=notes or "", created_by=actor_user,
+        )
+        bookings = []
+        for index in range(occurrence_count):
+            occurrence_day = local_start.date() + timedelta(weeks=interval_weeks * index)
+            occurrence_start = datetime.combine(occurrence_day, local_start.timetz().replace(tzinfo=None), tzinfo=tz)
+            bookings.append(create_booking(
+                company=company, branch=branch, service=service, worker=worker,
+                customer=customer, start_at=occurrence_start, actor=actor, notes=notes,
+                recurrence_series=series, recurrence_index=index + 1,
+            ))
+        record_event(
+            company=company, actor=actor, action="booking_series.created", instance=series,
+            metadata={"interval_weeks": interval_weeks, "occurrence_count": occurrence_count,
+                      "booking_ids": [str(booking.id) for booking in bookings]},
+        )
+    return series, bookings
+
+
+def cancel_booking_series_from(*, series, from_index, actor=None, reason=""):
+    with transaction.atomic():
+        current_series = BookingSeries.objects.select_for_update().get(pk=series.pk)
+        occurrences = list(
+            Booking.objects.select_for_update().filter(
+                recurrence_series=current_series,
+                recurrence_index__gte=from_index,
+                status__in=Booking.ACTIVE_STATUSES,
+            ).order_by("start_at")
+        )
+        canceled = [
+            transition_booking(booking=booking, action="cancel", actor=actor, reason=reason)
+            for booking in occurrences
+        ]
+        if not current_series.occurrences.filter(status__in=Booking.ACTIVE_STATUSES).exists():
+            current_series.status = BookingSeries.Status.CANCELED
+            current_series.save(update_fields=["status", "updated_at"])
+        record_event(
+            company=current_series.company, actor=actor, action="booking_series.canceled_from",
+            instance=current_series,
+            metadata={"from_recurrence_index": from_index, "reason": reason,
+                      "canceled_booking_ids": [str(booking.id) for booking in canceled]},
+        )
+    return canceled
 
 
 def reschedule_booking(*, booking, start_at, worker=None, actor=None, reason=""):
@@ -164,6 +238,9 @@ def transition_booking(*, booking, action, actor=None, reason=""):
             raise InvalidBookingState(
                 f"No se puede ejecutar '{action}' sobre una reserva en estado {current.get_status_display().lower()}."
             )
+        if action == "complete":
+            from apps.inventory.services import consume_booking_recipe
+            consume_booking_recipe(booking=current, actor=actor)
         current.status = target
         fields = ["status", "updated_at"]
         if target == Booking.Status.CANCELED:

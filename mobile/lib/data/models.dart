@@ -265,6 +265,15 @@ class CustomerRecord {
     return '$first $last'.trim().isEmpty ? 'Cliente' : '$first $last'.trim();
   }
 
+  String get email => (raw['email'] ?? '').toString();
+  String get phone => (raw['phone'] ?? '').toString();
+  String get address => (raw['address'] ?? '').toString();
+  String get birthDate => (raw['birth_date'] ?? '').toString();
+  String get preferredWorkerName =>
+      (raw['preferred_worker_name'] ?? '').toString();
+  List<String> get tags => raw['tags'] is List
+      ? (raw['tags'] as List).map((tag) => tag.toString()).toList()
+      : const [];
   bool get active => raw['active'] != false;
 }
 

@@ -15,6 +15,10 @@ class PaymentGateTests(BillingScenarioMixin, TestCase):
         response = self.client.get("/api/v1/customers/")
         self.assertEqual(response.status_code, 402)
         self.assertEqual(response.data["detail"].code, "payment_method_required")
+        self.assertEqual(
+            str(response.data["detail"]),
+            "Registra una tarjeta para seguir usando el módulo de clientes.",
+        )
 
     def test_courtesy_company_bypasses_requirement(self):
         self.company.billing_exempt = True

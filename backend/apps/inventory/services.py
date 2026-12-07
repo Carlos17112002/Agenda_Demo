@@ -1,7 +1,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException, ValidationError
@@ -9,9 +9,9 @@ from rest_framework.exceptions import APIException, ValidationError
 from apps.audit.services import record_event
 
 from .models import (
-    InventoryMovement, Product, PurchaseLine, PurchaseOrder, StockBalance, StockBatch,
-    StockSerial, Stocktake, StocktakeLine, Supplier, SupplierPayment, Transfer, TransferLine,
-    Warehouse,
+    InventoryMovement, Product, PurchaseLine, PurchaseOrder, ServiceRecipeItem,
+    ServiceRecipeSnapshot, StockBalance, StockBatch, StockSerial, Stocktake, StocktakeLine,
+    Supplier, SupplierPayment, SupplierReturn, SupplierReturnLine, Transfer, TransferLine, Warehouse,
 )
 
 
@@ -326,11 +326,74 @@ def record_consumption(*, company, warehouse, product, kind, quantity, unit_cost
         )]
 
 
+def snapshot_service_recipe(*, booking):
+    """Capture the configured branch recipe so later edits do not change this booking."""
+    recipe = ServiceRecipeItem.objects.filter(
+        company=booking.company, service=booking.service,
+    ).filter(
+        (Q(branch=booking.branch) | Q(branch__isnull=True))
+        & (Q(warehouse__branch=booking.branch) | Q(warehouse__branch__isnull=True))
+    ).select_related("product", "variant", "warehouse")
+    snapshots = [
+        ServiceRecipeSnapshot(
+            company=booking.company, booking=booking, recipe_item_id=item.id,
+            warehouse=item.warehouse, product=item.product, variant=item.variant,
+            product_name=item.product.name, product_sku=item.product.sku,
+            unit=item.product.unit, quantity=item.quantity,
+        )
+        for item in recipe
+    ]
+    return ServiceRecipeSnapshot.objects.bulk_create(snapshots)
+
+
+def consume_booking_recipe(*, booking, actor=None):
+    """Consume each snapshotted recipe line once when a booking is completed."""
+    with transaction.atomic():
+        snapshots = list(
+            ServiceRecipeSnapshot.objects.select_for_update()
+            .select_related("warehouse", "product", "variant")
+            .filter(company=booking.company, booking=booking)
+            .order_by("created_at", "id")
+        )
+        consumed = []
+        for snapshot in snapshots:
+            if snapshot.consumed_at is not None:
+                continue
+            ensure_company(snapshot.warehouse, booking.company, "warehouse")
+            ensure_company(snapshot.product, booking.company, "product")
+            movements = record_consumption(
+                company=booking.company, warehouse=snapshot.warehouse,
+                product=snapshot.product, variant=snapshot.variant,
+                kind=InventoryMovement.Kind.SERVICE_CONSUMPTION,
+                quantity=snapshot.quantity, reference_type="booking",
+                reference_id=f"{booking.id}:{snapshot.id}",
+                note=f"Consumo automático por {booking.service_name} · reserva {booking.public_code}",
+                actor=actor,
+            )
+            snapshot.consumed_at = timezone.now()
+            snapshot.movement_ids = [str(movement.id) for movement in movements]
+            snapshot.save(update_fields=["consumed_at", "movement_ids", "updated_at"])
+            record_event(
+                company=booking.company, actor=actor, action="inventory.service_consumed",
+                instance=snapshot,
+                metadata={"booking_id": str(booking.id), "warehouse_id": str(snapshot.warehouse_id),
+                          "product_id": str(snapshot.product_id), "quantity": str(snapshot.quantity),
+                          "movement_ids": snapshot.movement_ids},
+            )
+            consumed.extend(movements)
+    return consumed
+
+
 def create_manual_movement(*, company, warehouse, product, kind, quantity, unit_cost=None,
                            note="", actor=None, variant=None, lot_code="", expires_on=None,
                            serials=None):
-    if kind not in {InventoryMovement.Kind.ENTRY, InventoryMovement.Kind.EXIT}:
-        raise ValidationError({"kind": "Solo se admiten ingresos o salidas manuales."})
+    outbound_kinds = {
+        InventoryMovement.Kind.EXIT, InventoryMovement.Kind.INTERNAL_CONSUMPTION,
+        InventoryMovement.Kind.LOSS, InventoryMovement.Kind.EXPIRED,
+        InventoryMovement.Kind.DAMAGED,
+    }
+    if kind not in {InventoryMovement.Kind.ENTRY, *outbound_kinds}:
+        raise ValidationError({"kind": "Tipo de movimiento manual no admitido."})
     ensure_company(warehouse, company, "warehouse")
     ensure_company(product, company, "product")
     if not warehouse.active:
@@ -538,6 +601,96 @@ def receive_purchase_order(*, order, actor=None, receipt_lines=None, note="",
         record_event(company=current.company, actor=actor, action=action, instance=current,
                      metadata={"total": str(current.total)})
     return current
+
+
+def return_purchase_order(*, order, lines, reason, actor=None):
+    reason = str(reason or "").strip()
+    if not reason:
+        raise ValidationError({"reason": "Indica el motivo de la devolución."})
+    if not lines:
+        raise ValidationError({"lines": "Agrega al menos una línea devuelta."})
+    with transaction.atomic():
+        current = PurchaseOrder.objects.select_for_update().select_related(
+            "company", "supplier", "warehouse",
+        ).get(pk=order.pk)
+        if current.status in {PurchaseOrder.Status.DRAFT, PurchaseOrder.Status.ORDERED}:
+            raise InvalidInventoryState("Solo se puede devolver inventario que ya fue recibido.")
+        purchase_lines = {
+            line.id: line for line in current.lines.select_related("product", "variant")
+            .select_for_update().order_by("product_id")
+        }
+        seen, normalized = set(), []
+        for raw in lines:
+            line = raw["purchase_line"]
+            ensure_company(line, current.company, "purchase_line")
+            if line.purchase_id != current.id or line.id in seen:
+                raise ValidationError({"lines": "Las líneas deben ser únicas y pertenecer a esta orden."})
+            seen.add(line.id)
+            line = purchase_lines[line.id]
+            quantity = _decimal(raw["quantity"])
+            if quantity <= 0 or quantity > line.returnable_quantity:
+                raise ValidationError({"quantity": f"La cantidad supera lo recibido disponible de {line.product.sku}."})
+            batch = raw.get("batch")
+            if line.product.track_batches:
+                if batch is None or batch.company_id != current.company_id:
+                    raise ValidationError({"batch": f"Selecciona el lote recibido de {line.product.sku}."})
+                if batch.product_id != line.product_id or batch.warehouse_id != current.warehouse_id:
+                    raise ValidationError({"batch": "El lote no pertenece al producto/bodega de la compra."})
+                received = InventoryMovement.objects.filter(
+                    company=current.company, kind=InventoryMovement.Kind.PURCHASE_RECEIPT,
+                    reference_type="purchase_order", reference_id=str(current.id),
+                    product=line.product, variant=line.variant, batch=batch,
+                ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+                returned = SupplierReturnLine.objects.filter(
+                    company=current.company, purchase_line=line, batch=batch,
+                ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+                if returned + quantity > received:
+                    raise ValidationError({"quantity": "La cantidad supera lo recibido de ese lote."})
+            elif batch is not None:
+                raise ValidationError({"batch": "Este producto no tiene seguimiento por lote."})
+            serials = [str(item).strip() for item in raw.get("serials", []) if str(item).strip()]
+            if line.product.track_serials:
+                if quantity != int(quantity) or len(serials) != int(quantity):
+                    raise ValidationError({"serials": "Indica una serie por unidad devuelta."})
+                if len(serials) != len(set(serials)):
+                    raise ValidationError({"serials": "No repitas números de serie."})
+                valid_serials = StockSerial.objects.filter(
+                    company=current.company, product=line.product, variant=line.variant,
+                    warehouse=current.warehouse, status=StockSerial.Status.IN_STOCK,
+                    serial__in=serials,
+                    movements__kind=InventoryMovement.Kind.PURCHASE_RECEIPT,
+                    movements__reference_type="purchase_order",
+                    movements__reference_id=str(current.id),
+                ).distinct().count()
+                if valid_serials != len(serials):
+                    raise ValidationError({"serials": "Las series deben pertenecer a esta recepción y seguir en stock."})
+            elif serials:
+                raise ValidationError({"serials": "El producto no usa números de serie."})
+            normalized.append((line, quantity, batch, serials))
+
+        document = SupplierReturn.objects.create(
+            company=current.company, purchase=current, reason=reason[:240], created_by=actor,
+        )
+        movement_ids = []
+        for line, quantity, batch, serials in normalized:
+            SupplierReturnLine.objects.create(
+                company=current.company, supplier_return=document, purchase_line=line,
+                batch=batch, quantity=quantity, serials=serials,
+            )
+            movements = record_consumption(
+                company=current.company, warehouse=current.warehouse, product=line.product,
+                variant=line.variant, batch=batch, kind=InventoryMovement.Kind.SUPPLIER_RETURN,
+                quantity=quantity, unit_cost=line.unit_cost, reference_type="supplier_return",
+                reference_id=document.id, note=reason, actor=actor, serials=serials or None,
+                serial_status=StockSerial.Status.RETURNED,
+            )
+            movement_ids.extend(str(movement.id) for movement in movements)
+        record_event(
+            company=current.company, actor=actor, action="inventory.supplier_return", instance=document,
+            metadata={"purchase_id": str(current.id), "reason": reason,
+                      "movement_ids": movement_ids},
+        )
+    return document
 
 
 def cancel_purchase_order(*, order, actor=None, reason=""):

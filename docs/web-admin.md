@@ -67,6 +67,14 @@ Django; ese proxy solo existe en desarrollo. En Windows usa
   Si el servidor rechaza uno nuevo, cierra sesiones antiguas desde las otras
   pestañas o equipos.
 
+## Puesta en marcha de la empresa
+
+El propietario ve una guía en su primera sección permitida mientras falte una
+sucursal, un servicio o un trabajador con horario. La guía permite abrir la
+configuración correspondiente y, al completar los pasos, probar el enlace
+público de reservas. Los pasos se limitan a las funciones y permisos disponibles
+en el plan; no reemplazan la configuración detallada de cada módulo.
+
 ## Pruebas de punta a punta
 
 ```bash
@@ -141,6 +149,8 @@ la cuenta.
   de la empresa anterior.
 - Una cuenta sin `company.manage` no puede editar la marca; sin escritura en un
   módulo no ve sus acciones de alta o edición.
+- Empresa nueva: la guía muestra sucursal, servicio y equipo/horario; después
+  de configurarlos, el enlace abre el portal público de reservas.
 
 ## Problemas frecuentes
 

@@ -32,6 +32,9 @@ class Category(TenantScopedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True)
+    parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="subcategories",
+    )
     active = models.BooleanField(default=True)
 
     class Meta:
@@ -223,6 +226,53 @@ class Warehouse(TenantScopedModel):
         return f"{self.code} · {self.name}"
 
 
+class ServiceRecipeItem(TenantScopedModel):
+    """A quantity of stock consumed by one service at a branch and warehouse."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    service = models.ForeignKey("catalog.Service", on_delete=models.PROTECT, related_name="recipe_items")
+    branch = models.ForeignKey(
+        Branch, null=True, blank=True, on_delete=models.PROTECT, related_name="service_recipe_items",
+    )
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="service_recipe_items")
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="service_recipe_items")
+    variant = models.ForeignKey(
+        ProductVariant, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="service_recipe_items",
+    )
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+
+    class Meta:
+        ordering = ["product__name", "warehouse__name"]
+        indexes = [models.Index(fields=["company", "service", "branch"])]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(quantity__gt=0), name="service_recipe_quantity_positive"),
+            models.UniqueConstraint(
+                fields=["company", "service", "branch", "warehouse", "product"],
+                condition=models.Q(branch__isnull=False, variant__isnull=True),
+                name="unique_service_recipe_branch_product",
+            ),
+            models.UniqueConstraint(
+                fields=["company", "service", "branch", "warehouse", "product", "variant"],
+                condition=models.Q(branch__isnull=False, variant__isnull=False),
+                name="unique_service_recipe_branch_variant",
+            ),
+            models.UniqueConstraint(
+                fields=["company", "service", "warehouse", "product"],
+                condition=models.Q(branch__isnull=True, variant__isnull=True),
+                name="unique_service_recipe_global_product",
+            ),
+            models.UniqueConstraint(
+                fields=["company", "service", "warehouse", "product", "variant"],
+                condition=models.Q(branch__isnull=True, variant__isnull=False),
+                name="unique_service_recipe_global_variant",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.service} · {self.product} × {self.quantity}"
+
+
 class Supplier(TenantScopedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=180)
@@ -385,6 +435,13 @@ class InventoryMovement(TenantScopedModel):
         SALE = "sale", "Salida por venta"
         SALE_CANCEL = "sale_cancel", "Ingreso por anulación de venta"
         TRANSFER_LOSS = "transfer_loss", "Pérdida en traspaso"
+        SERVICE_CONSUMPTION = "service_consumption", "Consumo por servicio"
+        INTERNAL_CONSUMPTION = "internal_consumption", "Consumo interno"
+        LOSS = "loss", "Merma / pérdida"
+        EXPIRED = "expired", "Producto vencido"
+        DAMAGED = "damaged", "Producto dañado"
+        CUSTOMER_RETURN = "customer_return", "Devolución de cliente"
+        SUPPLIER_RETURN = "supplier_return", "Devolución a proveedor"
 
     class Direction(models.TextChoices):
         IN = "in", "Entrada"
@@ -442,6 +499,68 @@ class InventoryMovement(TenantScopedModel):
         )
 
 
+class CustomerReturn(TenantScopedModel):
+    """Inventory restock document tied to a completed sale."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    sale = models.ForeignKey("sales.Sale", on_delete=models.PROTECT, related_name="inventory_returns")
+    reason = models.CharField(max_length=240)
+    created_by = models.ForeignKey(
+        "identity.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="inventory_customer_returns",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["company", "sale", "created_at"])]
+
+
+class CustomerReturnLine(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    customer_return = models.ForeignKey(CustomerReturn, on_delete=models.CASCADE, related_name="lines")
+    sale_line = models.ForeignKey("sales.SaleLine", on_delete=models.PROTECT, related_name="inventory_return_lines")
+    batch = models.ForeignKey(
+        StockBatch, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="customer_return_lines",
+    )
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    serials = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [models.CheckConstraint(condition=models.Q(quantity__gt=0), name="customer_return_quantity_positive")]
+
+
+class ServiceRecipeSnapshot(TenantScopedModel):
+    """Immutable recipe copy captured when a booking is created."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    booking = models.ForeignKey(
+        "bookings.Booking", on_delete=models.PROTECT, related_name="service_recipe_snapshots",
+    )
+    recipe_item_id = models.UUIDField()
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="recipe_snapshots")
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="recipe_snapshots")
+    variant = models.ForeignKey(
+        ProductVariant, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="recipe_snapshots",
+    )
+    product_name = models.CharField(max_length=180)
+    product_sku = models.CharField(max_length=64)
+    unit = models.CharField(max_length=8)
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    movement_ids = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["company", "booking", "consumed_at"])]
+        constraints = [
+            models.UniqueConstraint(fields=["booking", "recipe_item_id"], name="unique_booking_recipe_snapshot"),
+            models.CheckConstraint(condition=models.Q(quantity__gt=0), name="recipe_snapshot_quantity_positive"),
+        ]
+
+
 class PurchaseOrder(TenantScopedModel):
     class Status(models.TextChoices):
         DRAFT = "draft", "Borrador"
@@ -454,6 +573,7 @@ class PurchaseOrder(TenantScopedModel):
         PENDING = "pending", "Pendiente"
         PARTIAL = "partial", "Abonada"
         PAID = "paid", "Pagada"
+        CREDIT = "credit", "Crédito a favor"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     number = models.CharField(max_length=32, default=default_purchase_number)
@@ -482,7 +602,11 @@ class PurchaseOrder(TenantScopedModel):
 
     @property
     def total(self):
-        return sum((line.subtotal for line in self.lines.all()), Decimal("0"))
+        gross = sum((line.subtotal for line in self.lines.all()), Decimal("0"))
+        returned = sum((item.subtotal for item in SupplierReturnLine.objects.filter(
+            company=self.company, purchase_line__purchase=self,
+        ).select_related("purchase_line")), Decimal("0"))
+        return gross - returned
 
     @property
     def paid_amount(self):
@@ -493,7 +617,13 @@ class PurchaseOrder(TenantScopedModel):
         return max(self.total - self.paid_amount, Decimal("0"))
 
     @property
+    def supplier_credit(self):
+        return max(self.paid_amount - self.total, Decimal("0"))
+
+    @property
     def payment_status(self):
+        if self.supplier_credit > 0:
+            return self.PaymentStatus.CREDIT
         if self.balance_due <= 0:
             return self.PaymentStatus.PAID
         if self.paid_amount > 0:
@@ -548,6 +678,48 @@ class PurchaseLine(TenantScopedModel):
     @property
     def pending_quantity(self):
         return self.quantity - self.received_quantity
+
+    @property
+    def returned_quantity(self):
+        return sum((item.quantity for item in self.supplier_return_lines.all()), Decimal("0"))
+
+    @property
+    def returnable_quantity(self):
+        return max(self.received_quantity - self.returned_quantity, Decimal("0"))
+
+
+class SupplierReturn(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    purchase = models.ForeignKey(PurchaseOrder, on_delete=models.PROTECT, related_name="supplier_returns")
+    reason = models.CharField(max_length=240)
+    created_by = models.ForeignKey(
+        "identity.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="inventory_supplier_returns",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["company", "purchase", "created_at"])]
+
+
+class SupplierReturnLine(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    supplier_return = models.ForeignKey(SupplierReturn, on_delete=models.CASCADE, related_name="lines")
+    purchase_line = models.ForeignKey(PurchaseLine, on_delete=models.PROTECT, related_name="supplier_return_lines")
+    batch = models.ForeignKey(
+        StockBatch, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="supplier_return_lines",
+    )
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    serials = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [models.CheckConstraint(condition=models.Q(quantity__gt=0), name="supplier_return_quantity_positive")]
+
+    @property
+    def subtotal(self):
+        return self.quantity * self.purchase_line.unit_cost
 
 
 class SupplierPayment(TenantScopedModel):

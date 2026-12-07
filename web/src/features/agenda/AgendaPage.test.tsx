@@ -35,6 +35,10 @@ const bookingFixture = {
   public_code: 'ABCDEFGHIJ',
   canceled_at: null,
   canceled_reason: '',
+  recurrence_series: null,
+  recurrence_index: null,
+  recurrence_count: null,
+  recurrence_interval_weeks: null,
   created_at: '2026-11-11T12:00:00Z',
   updated_at: '2026-11-11T12:00:00Z',
 };
@@ -150,6 +154,39 @@ describe('AgendaPage', () => {
 
     await waitFor(() => expect(urls.at(-1)).toContain('date_from='));
     expect(urls.at(-1)).toContain('date_to=');
+  });
+
+  test('la vista mensual consulta el mes completo y carga las páginas siguientes', async () => {
+    const urls: string[] = [];
+    useAgendaHandlers();
+    server.use(
+      http.get('http://api.test/api/v1/bookings/', ({ request }) => {
+        urls.push(request.url);
+        const page = new URL(request.url).searchParams.get('page');
+        return HttpResponse.json({
+          count: 3,
+          next: null,
+          previous: null,
+          results: page === '2'
+            ? [{ ...bookingFixture, id: 'booking-3', customer_name: 'Cliente Tres' }]
+            : [
+                bookingFixture,
+                { ...bookingFixture, id: 'booking-2', customer_name: 'Cliente Dos' },
+              ],
+        });
+      }),
+    );
+    renderAgenda();
+    await screen.findByText(/Ana Díaz/);
+    urls.length = 0;
+
+    await userEvent.click(screen.getByRole('button', { name: 'Mes' }));
+
+    await waitFor(() => expect(urls).toHaveLength(2));
+    expect(urls[0]).toContain('date_from=');
+    expect(urls[0]).toContain('date_to=');
+    expect(urls[1]).toContain('page=2');
+    expect(screen.queryByRole('navigation', { name: /paginación/i })).toBeNull();
   });
 
   test('abre el alta con el día, la hora y el trabajador del hueco', async () => {

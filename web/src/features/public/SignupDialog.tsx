@@ -113,8 +113,9 @@ export function SignupDialog({ plan, onOpenChange }: Props) {
         <div className="space-y-4">
           <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
             <li>Activa tu cuenta desde el correo.</li>
-            <li>Ingresa al panel.</li>
-            <li>Registra tu método de pago.</li>
+            <li>Ingresa al panel y registra un método de pago si tu plan lo solicita.</li>
+            <li>Crea tu primera sucursal, servicio y horario de atención.</li>
+            <li>Comparte tu enlace de reservas con tus clientes.</li>
           </ol>
           {resent ? <p className="text-sm text-ink">Enviamos un nuevo enlace.</p> : null}
           {submitError ? <ErrorBanner message={submitError} /> : null}

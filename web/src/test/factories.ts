@@ -78,6 +78,24 @@ export function makeBootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
     billing: {
       requires_payment_method: false,
       exempt: true,
+      plan_limits: [
+        {
+          code: 'branches',
+          label: 'Sucursales activas',
+          limit: 3,
+          used: 1,
+          remaining: 2,
+          at_limit: false,
+        },
+        {
+          code: 'workers',
+          label: 'Trabajadores activos',
+          limit: 10,
+          used: 1,
+          remaining: 9,
+          at_limit: false,
+        },
+      ],
       plan: {
         code: 'pro',
         name: 'Pro',

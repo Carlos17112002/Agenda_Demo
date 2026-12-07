@@ -13,7 +13,7 @@ import { InventoryCatalogTab } from './InventoryCatalogTab';
 const product: InventoryProduct = {
   id: 'product-1', company: 'company-a', kind: 'stock', kind_display: 'Insumo con stock',
   status: 'available', status_display: 'Disponible', sku: 'SKU-1', name: 'Tinte',
-  description: '', category: null, category_name: null, unit: 'unit', unit_display: 'Unidad',
+  description: '', category: null, category_name: null, category_path: '', unit: 'unit', unit_display: 'Unidad',
   cost: '1000.00', price: '2380.00', reorder_point: '5.000', brand: 'Marca Sur',
   tax_rate: '19.00', min_stock: '2.000', max_stock: '40.000', track_batches: false,
   track_serials: false, barcode: '', branch: null, branch_name: null, assigned_worker: null,
@@ -70,6 +70,10 @@ describe('InventoryCatalogTab', () => {
     server.use(
       http.get('http://api.test/api/v1/inventory/products/', () =>
         HttpResponse.json({ count: 1, next: null, previous: null, results: [product] })),
+      http.get('http://api.test/api/v1/inventory/categories/', () => HttpResponse.json({
+        count: 1, next: null, previous: null,
+        results: [{ id: 'category-1', company: 'company-a', name: 'Cuidado', description: '', parent: null, parent_name: null, active: true }],
+      })),
       http.post('http://api.test/api/v1/inventory/products/', async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({ ...product, id: 'product-2', name: 'Brillo' }, { status: 201 });
@@ -84,13 +88,34 @@ describe('InventoryCatalogTab', () => {
     await userEvent.type(screen.getByLabelText('Precio'), '5000');
     await userEvent.type(screen.getByLabelText('Marca'), 'Norte');
     await userEvent.type(screen.getByLabelText('Stock mínimo'), '3');
+    await userEvent.selectOptions(screen.getByLabelText('Categoría o subcategoría'), 'category-1');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar producto' }));
 
     await waitFor(() => expect(body).toBeDefined());
     expect(body).toMatchObject({
       name: 'Brillo', sku: 'SKU-B', brand: 'Norte', price: '5000',
-      tax_rate: '19.00', min_stock: '3',
+      category: 'category-1', tax_rate: '19.00', min_stock: '3',
     });
+  });
+
+  test('crea categorías y subcategorías desde el catálogo', async () => {
+    let submitted: Record<string, unknown> | undefined;
+    server.use(
+      http.get('http://api.test/api/v1/inventory/products/', () => HttpResponse.json({ count: 0, next: null, previous: null, results: [] })),
+      http.get('http://api.test/api/v1/inventory/categories/', () => HttpResponse.json({ count: 1, next: null, previous: null, results: [
+        { id: 'category-1', company: 'company-a', name: 'Cuidado', description: '', parent: null, parent_name: null, active: true },
+      ] })),
+      http.post('http://api.test/api/v1/inventory/categories/', async ({ request }) => {
+        submitted = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: 'category-2', company: 'company-a', name: 'Capilar', parent: 'category-1', parent_name: 'Cuidado', active: true }, { status: 201 });
+      }),
+    );
+    renderTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Categorías' }));
+    await userEvent.type(screen.getByLabelText('Nombre'), 'Capilar');
+    await userEvent.selectOptions(screen.getByLabelText('Categoría padre'), 'category-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Crear categoría' }));
+    await waitFor(() => expect(submitted).toMatchObject({ name: 'Capilar', parent: 'category-1' }));
   });
 
   test('agrega una variante al producto', async () => {

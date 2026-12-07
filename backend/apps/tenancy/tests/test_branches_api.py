@@ -3,7 +3,11 @@ from django.test import TestCase
 from apps.identity.models import Membership
 from apps.tenancy.models import Branch
 from apps.tenancy.tests.utils import (
-    make_company, make_context, make_membership, make_user, tenant_client,
+    make_company,
+    make_context,
+    make_membership,
+    make_user,
+    tenant_client,
 )
 
 URL = "/api/v1/branches/"
@@ -84,6 +88,34 @@ class BranchApiTests(TestCase):
         self.assertEqual(removed.status_code, 204)
         branch.refresh_from_db()
         self.assertFalse(branch.active)
+
+    def test_admin_cannot_bulk_deactivate_branches(self):
+        branch = Branch.objects.create(company=self.company, name="Centro", code="CEN")
+        client = self._client_for(Membership.Role.ADMIN, "admin-bulk@example.com")
+
+        response = client.patch(
+            f"{URL}bulk-update/",
+            {"ids": [str(branch.pk)], "active": False},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        branch.refresh_from_db()
+        self.assertTrue(branch.active)
+
+    def test_bulk_update_rejects_foreign_ids_without_partial_changes(self):
+        branch = Branch.objects.create(company=self.company, name="Centro", code="CEN")
+        foreign = Branch.objects.get(company=self.other_company)
+
+        response = self.client.patch(
+            f"{URL}bulk-update/",
+            {"ids": [str(branch.pk), str(foreign.pk)], "active": False},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 404)
+        branch.refresh_from_db()
+        self.assertTrue(branch.active)
 
     def test_admin_cannot_deactivate_branches(self):
         branch = Branch.objects.create(company=self.company, name="Centro", code="CEN")

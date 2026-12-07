@@ -105,11 +105,11 @@ class AppState extends ChangeNotifier {
           .where((worker) => worker.active)
           .toList();
 
+  List<CustomerRecord> get allCustomers =>
+      cached('customers').map(CustomerRecord.new).toList();
+
   List<CustomerRecord> get customers =>
-      cached('customers')
-          .map(CustomerRecord.new)
-          .where((customer) => customer.active)
-          .toList();
+      allCustomers.where((customer) => customer.active).toList();
 
   List<StockRow> get stockRows {
     final byId = {for (final product in products) product.id: product};
@@ -657,6 +657,39 @@ class AppState extends ChangeNotifier {
       query = nextUri.queryParameters;
     }
     await _loadCachedData();
+  }
+
+  Future<void> saveCustomer({String? id, required Map<String, dynamic> data}) async {
+    if (!can('customers.write')) {
+      throw ApiException(403, 'No tienes permiso para editar clientes.');
+    }
+    if (activeCompanyId == null) {
+      throw ApiException(400, 'Selecciona una empresa antes de guardar clientes.');
+    }
+    _startBusy();
+    try {
+      if (id == null) {
+        await api.postMap('/api/v1/customers/', body: data);
+      } else {
+        await api.patchMap('/api/v1/customers/$id/', body: data);
+      }
+      await syncResource('customers');
+    } finally {
+      _stopBusy();
+    }
+  }
+
+  Future<void> setCustomerActive(String id, bool active) async {
+    if (!can('customers.write')) {
+      throw ApiException(403, 'No tienes permiso para editar clientes.');
+    }
+    _startBusy();
+    try {
+      await api.patchMap('/api/v1/customers/$id/', body: {'active': active});
+      await syncResource('customers');
+    } finally {
+      _stopBusy();
+    }
   }
 
   Future<void> _loadCachedData() async {

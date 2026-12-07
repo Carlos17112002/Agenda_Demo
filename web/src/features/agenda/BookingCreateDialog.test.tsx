@@ -34,6 +34,10 @@ const bookingFixture = {
   public_code: 'ABCDEFGHIJ',
   canceled_at: null,
   canceled_reason: '',
+  recurrence_series: null,
+  recurrence_index: null,
+  recurrence_count: null,
+  recurrence_interval_weeks: null,
   created_at: '2026-11-11T12:00:00Z',
   updated_at: '2026-11-11T12:00:00Z',
 };
@@ -177,8 +181,43 @@ describe('BookingCreateDialog', () => {
         start_at: '2026-11-12T13:00:00Z',
       }),
     );
-    expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'booking-9' }));
+    expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'booking-9' }), 1);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  test('crea una serie con todas las citas solicitadas', async () => {
+    let requestBody: unknown;
+    const seriesBooking = {
+      ...bookingFixture,
+      recurrence_series: 'series-1',
+      recurrence_index: 1,
+      recurrence_count: 3,
+      recurrence_interval_weeks: 2,
+    };
+    server.use(
+      ...baseHandlers,
+      http.post('http://api.test/api/v1/bookings/recurring/', async ({ request }) => {
+        requestBody = await request.json();
+        return HttpResponse.json({
+          id: 'series-1', status: 'active', interval_weeks: 2,
+          occurrence_count: 3, bookings: [seriesBooking, { ...seriesBooking, id: 'booking-10' }, { ...seriesBooking, id: 'booking-11' }],
+        }, { status: 201 });
+      }),
+    );
+    const { onCreated } = renderDialog();
+
+    await chooseServiceWorkerAndSlot();
+    await screen.findByRole('option', { name: /Ana Díaz/ });
+    await userEvent.selectOptions(screen.getByLabelText('Cliente'), 'customer-1');
+    await userEvent.selectOptions(screen.getByLabelText('Repetición'), '2');
+    await userEvent.selectOptions(screen.getByLabelText('Cantidad de citas'), '3');
+    await userEvent.click(screen.getByRole('button', { name: 'Crear 3 citas' }));
+
+    await waitFor(() => expect(requestBody).toMatchObject({
+      customer: 'customer-1', interval_weeks: 2, occurrence_count: 3,
+      start_at: '2026-11-12T13:00:00Z',
+    }));
+    expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ recurrence_series: 'series-1' }), 3);
   });
 
   test('un 409 conserva el diálogo y muestra el mensaje del servidor', async () => {

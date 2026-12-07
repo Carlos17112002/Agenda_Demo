@@ -42,6 +42,10 @@ const bookingFixture = {
   public_code: 'ABCDEFGHIJ',
   canceled_at: null,
   canceled_reason: '',
+  recurrence_series: null,
+  recurrence_index: null,
+  recurrence_count: null,
+  recurrence_interval_weeks: null,
   created_at: '2026-11-11T12:00:00Z',
   updated_at: '2026-11-11T12:00:00Z',
 };

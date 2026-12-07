@@ -1,12 +1,19 @@
+from datetime import timedelta
+
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.audit.models import AuditEvent
+from apps.bookings.models import Booking
+from apps.catalog.models import Service
 from apps.customers.models import Customer
-from apps.identity.models import Membership
+from apps.identity.models import Membership, PermissionGrant
+from apps.sales.models import Sale
 from apps.tenancy.models import Branch
 from apps.tenancy.tests.utils import (
     make_company, make_context, make_membership, make_user, tenant_client,
 )
+from apps.workforce.models import WorkerProfile
 
 
 class CustomerApiTests(TestCase):
@@ -37,6 +44,41 @@ class CustomerApiTests(TestCase):
         customer = Customer.objects.get(pk=response.data["id"])
         self.assertEqual(customer.company, self.company)
         self.assertEqual(AuditEvent.objects.filter(action="customer.created", entity_id=str(customer.id)).count(), 1)
+
+    def test_customer_profile_accepts_crm_fields_and_normalizes_tags(self):
+        worker = WorkerProfile.objects.create(
+            company=self.company, first_name="Paula", last_name="Rojas",
+        )
+        response = self._create(
+            birth_date="1995-04-12", address="Providencia 123",
+            tags=["Frecuente", "VIP", "frecuente", " "],
+            preferred_worker=str(worker.id),
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["birth_date"], "1995-04-12")
+        self.assertEqual(response.data["address"], "Providencia 123")
+        self.assertEqual(response.data["tags"], ["Frecuente", "VIP"])
+        self.assertEqual(response.data["preferred_worker_name"], "Paula Rojas")
+
+    def test_customer_cannot_choose_another_tenant_worker(self):
+        worker = WorkerProfile.objects.create(
+            company=self.other_company, first_name="Ajena",
+        )
+
+        response = self._create(preferred_worker=str(worker.id))
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("preferred_worker", response.data)
+
+    def test_tag_filter_matches_a_complete_tag_case_insensitively(self):
+        self._create(first_name="Ana", tags=["Frecuente"])
+        self._create(first_name="Anabel", tags=["Muy Frecuente"])
+
+        response = self.client.get("/api/v1/customers/", {"tag": "frecuente"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["first_name"] for row in response.data["results"]], ["Ana"])
 
     def test_client_cannot_supply_company(self):
         response = self._create(company=str(self.other_company.id))
@@ -76,6 +118,67 @@ class CustomerApiTests(TestCase):
         self.assertEqual([row["first_name"] for row in response.data["results"]], ["Ana"])
         response = self.client.get("/api/v1/customers/", {"active": "false"})
         self.assertEqual([row["first_name"] for row in response.data["results"]], ["Bruno"])
+
+    def test_customer_history_combines_bookings_and_sales(self):
+        customer = Customer.objects.create(company=self.company, first_name="Ana")
+        worker = WorkerProfile.objects.create(company=self.company, first_name="Paula")
+        service = Service.objects.create(company=self.company, name="Corte", price="12000.00")
+        start = timezone.now()
+        Booking.objects.create(
+            company=self.company, branch=self.branch, customer=customer, worker=worker,
+            service=service, start_at=start, end_at=start + timedelta(minutes=30),
+            block_start=start, block_end=start + timedelta(minutes=30),
+            service_name=service.name, duration_minutes=30, price=service.price,
+        )
+        Sale.objects.create(
+            company=self.company, branch=self.branch, customer=customer,
+            status=Sale.Status.COMPLETED, completed_at=start,
+        )
+
+        response = self.client.get(f"/api/v1/customers/{customer.id}/history/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual({item["kind"] for item in response.data["events"]}, {"booking", "sale"})
+
+    def test_customer_history_honors_sales_permission_denials(self):
+        customer = Customer.objects.create(company=self.company, first_name="Ana")
+        Sale.objects.create(
+            company=self.company, branch=self.branch, customer=customer,
+            status=Sale.Status.COMPLETED, completed_at=timezone.now(),
+        )
+        PermissionGrant.objects.create(
+            membership=self.owner_membership, permission="sales.read",
+            effect=PermissionGrant.Effect.DENY,
+        )
+
+        response = self.client.get(f"/api/v1/customers/{customer.id}/history/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["events"], [])
+
+    def test_customer_history_applies_branch_specific_sales_denials(self):
+        customer = Customer.objects.create(company=self.company, first_name="Ana")
+        allowed_branch = Branch.objects.create(
+            company=self.company, name="Norte", code="NORTE",
+        )
+        Sale.objects.create(
+            company=self.company, branch=self.branch, customer=customer,
+            status=Sale.Status.COMPLETED, completed_at=timezone.now(),
+        )
+        Sale.objects.create(
+            company=self.company, branch=allowed_branch, customer=customer,
+            status=Sale.Status.COMPLETED, completed_at=timezone.now(),
+        )
+        PermissionGrant.objects.create(
+            membership=self.owner_membership, permission="sales.read",
+            effect=PermissionGrant.Effect.DENY, branch=self.branch,
+        )
+
+        response = self.client.get(f"/api/v1/customers/{customer.id}/history/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data["events"]), 1)
+        self.assertEqual(response.data["events"][0]["branch_name"], "Norte")
 
     def test_other_tenant_cannot_create_in_my_company(self):
         response = self.other_client.post("/api/v1/customers/", {"first_name": "Intruso"}, format="json")

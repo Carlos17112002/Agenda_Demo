@@ -35,6 +35,14 @@ class BookingSerializer(serializers.ModelSerializer):
     worker_name = serializers.SerializerMethodField()
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     source_display = serializers.CharField(source="get_source_display", read_only=True)
+    recurrence_series = serializers.UUIDField(source="recurrence_series_id", read_only=True, allow_null=True)
+    recurrence_index = serializers.IntegerField(read_only=True, allow_null=True)
+    recurrence_count = serializers.IntegerField(
+        source="recurrence_series.occurrence_count", read_only=True, allow_null=True,
+    )
+    recurrence_interval_weeks = serializers.IntegerField(
+        source="recurrence_series.interval_weeks", read_only=True, allow_null=True,
+    )
 
     class Meta:
         model = Booking
@@ -43,7 +51,9 @@ class BookingSerializer(serializers.ModelSerializer):
             "customer_email", "service", "service_name", "worker", "worker_name",
             "start_at", "end_at", "duration_minutes", "price", "status", "status_display",
             "source", "source_display", "notes", "public_code", "canceled_at",
-            "canceled_reason", "created_at", "updated_at",
+            "canceled_reason", "recurrence_series", "recurrence_index", "recurrence_count",
+            "recurrence_interval_weeks",
+            "created_at", "updated_at",
         ]
         read_only_fields = fields
 
@@ -67,6 +77,11 @@ class BookingCreateSerializer(serializers.Serializer):
         for field in ["branch", "customer", "service", "worker"]:
             _ensure_company(attrs[field], company, field)
         return attrs
+
+
+class BookingSeriesCreateSerializer(BookingCreateSerializer):
+    interval_weeks = serializers.IntegerField(min_value=1, max_value=4)
+    occurrence_count = serializers.IntegerField(min_value=2, max_value=13)
 
 
 class BookingNotesSerializer(serializers.ModelSerializer):

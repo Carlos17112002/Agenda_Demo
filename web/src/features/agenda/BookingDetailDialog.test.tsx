@@ -35,6 +35,10 @@ const baseBooking: Booking = {
   public_code: 'ABCDEFGHIJ',
   canceled_at: null,
   canceled_reason: '',
+  recurrence_series: null,
+  recurrence_index: null,
+  recurrence_count: null,
+  recurrence_interval_weeks: null,
   created_at: '2026-11-11T12:00:00Z',
   updated_at: '2026-11-11T12:00:00Z',
 };
@@ -152,6 +156,35 @@ describe('BookingDetailDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Guardar notas' }));
 
     await waitFor(() => expect(body).toEqual({ notes: 'Llegó antes' }));
+  });
+
+  test('cancela esta cita y las próximas de su serie', async () => {
+    const recurringBooking: Booking = {
+      ...baseBooking,
+      recurrence_series: 'series-1',
+      recurrence_index: 2,
+      recurrence_count: 4,
+      recurrence_interval_weeks: 1,
+    };
+    let body: unknown;
+    server.use(
+      http.post('http://api.test/api/v1/bookings/booking-1/cancel-series/', async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({
+          canceled_count: 3,
+          bookings: [{ ...recurringBooking, status: 'canceled', status_display: 'Cancelada' }],
+        });
+      }),
+    );
+    renderDetail({ initial: recurringBooking });
+
+    expect(screen.getByText(/Cita 2 de 4/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar esta y las próximas' }));
+    await userEvent.type(screen.getByLabelText('Motivo de cancelación', { selector: 'input' }), 'Cliente reorganizó sus citas');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar cancelación de la serie' }));
+
+    await waitFor(() => expect(body).toEqual({ reason: 'Cliente reorganizó sus citas' }));
+    expect(await screen.findByText('Cancelada')).toBeInTheDocument();
   });
 
   test('sin permiso de escritura no muestra acciones', () => {

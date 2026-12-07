@@ -3,12 +3,14 @@ from decimal import Decimal
 from pathlib import Path
 
 from django.db import transaction
+from django.db.models import Sum
 from rest_framework import serializers
 
 from apps.audit.services import record_event
 from apps.tenancy.models import Branch, Company
 from apps.tenancy.serializers import TenantOwnedSerializer, request_tenant
 from apps.workforce.models import WorkerProfile
+from apps.catalog.models import Service
 
 from .files import (
     COMPANY_STORAGE_LIMIT_BYTES, sanitize_filename, storage_usage, validate_asset_photo,
@@ -16,8 +18,8 @@ from .files import (
 )
 from .models import (
     Category, Document, InventoryMovement, Product, ProductVariant, PurchaseLine, PurchaseOrder,
-    StockBalance, StockBatch, StockSerial, Stocktake, StocktakeLine, Supplier, SupplierPayment,
-    Transfer, TransferLine, Warehouse,
+    ServiceRecipeItem, StockBalance, StockBatch, StockSerial, Stocktake, StocktakeLine, Supplier,
+    SupplierPayment, SupplierReturn, SupplierReturnLine, Transfer, TransferLine, Warehouse,
 )
 
 
@@ -35,9 +37,14 @@ class RejectCompanyMixin:
 
 
 class CategorySerializer(TenantOwnedSerializer):
+    parent = serializers.PrimaryKeyRelatedField(
+        queryset=Category.objects.all(), required=False, allow_null=True,
+    )
+    parent_name = serializers.CharField(source="parent.name", read_only=True, allow_null=True)
+
     class Meta:
         model = Category
-        fields = ["id", "company", "name", "description", "active", "created_at", "updated_at"]
+        fields = ["id", "company", "name", "description", "parent", "parent_name", "active", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def validate(self, attrs):
@@ -49,6 +56,22 @@ class CategorySerializer(TenantOwnedSerializer):
                 existing = existing.exclude(pk=self.instance.pk)
             if existing.exists():
                 raise serializers.ValidationError({"name": "Ya existe una categoría con este nombre."})
+        parent = attrs.get("parent", getattr(self.instance, "parent", None))
+        if parent:
+            if parent.company_id != tenant.id:
+                raise serializers.ValidationError({"parent": "La categoría padre debe pertenecer a la empresa activa."})
+            if not parent.active:
+                raise serializers.ValidationError({"parent": "La categoría padre está inactiva."})
+            current = parent
+            while current is not None:
+                if current.pk == getattr(self.instance, "pk", None):
+                    raise serializers.ValidationError({"parent": "La jerarquía no puede contener ciclos."})
+                current = current.parent
+        if self.instance and attrs.get("active") is False:
+            if self.instance.subcategories.filter(active=True).exists():
+                raise serializers.ValidationError({"active": "Primero desactiva las subcategorías activas."})
+            if self.instance.products.filter(active=True).exists():
+                raise serializers.ValidationError({"active": "Reasigna o desactiva los productos antes de desactivar la categoría."})
         return attrs
 
 
@@ -76,6 +99,7 @@ class ProductSerializer(TenantOwnedSerializer):
     sku = serializers.CharField(required=False, allow_blank=True, max_length=64)
     quantity = serializers.IntegerField(required=False, min_value=1)
     category_name = serializers.CharField(source="category.name", read_only=True)
+    category_path = serializers.SerializerMethodField()
     unit_display = serializers.CharField(source="get_unit_display", read_only=True)
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
@@ -99,7 +123,7 @@ class ProductSerializer(TenantOwnedSerializer):
         model = Product
         fields = [
             "id", "company", "kind", "kind_display", "status", "status_display",
-            "sku", "name", "description", "category", "category_name", "unit",
+            "sku", "name", "description", "category", "category_name", "category_path", "unit",
             "unit_display", "cost", "price", "reorder_point", "brand", "tax_rate",
             "min_stock", "max_stock", "track_batches", "track_serials", "barcode",
             "branch", "branch_name", "assigned_worker", "assigned_worker_name",
@@ -120,8 +144,18 @@ class ProductSerializer(TenantOwnedSerializer):
             return ""
         return f"/api/v1/inventory/products/{obj.id}/photo/"
 
+    def get_category_path(self, obj):
+        if not obj.category_id:
+            return ""
+        if obj.category.parent_id:
+            return f"{obj.category.parent.name} / {obj.category.name}"
+        return obj.category.name
+
     def validate_category(self, category):
-        return _ensure_company(category, request_tenant(self.context["request"]), "category")
+        category = _ensure_company(category, request_tenant(self.context["request"]), "category")
+        if category and not category.active:
+            raise serializers.ValidationError("La categoría está inactiva.")
+        return category
 
     def validate_branch(self, branch):
         return _ensure_company(branch, request_tenant(self.context["request"]), "branch")
@@ -249,6 +283,80 @@ class WarehouseSerializer(TenantOwnedSerializer):
                 existing = existing.exclude(pk=self.instance.pk)
             if existing.exists():
                 raise serializers.ValidationError({"code": "Ya existe una bodega con este código."})
+        return attrs
+
+
+class ServiceRecipeItemSerializer(TenantOwnedSerializer):
+    service = serializers.PrimaryKeyRelatedField(queryset=Service.objects.all())
+    branch = serializers.PrimaryKeyRelatedField(
+        queryset=Branch.objects.all(), required=False, allow_null=True,
+    )
+    warehouse = serializers.PrimaryKeyRelatedField(queryset=Warehouse.objects.all())
+    product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all())
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.all(), required=False, allow_null=True,
+    )
+    service_name = serializers.CharField(source="service.name", read_only=True)
+    branch_name = serializers.CharField(source="branch.name", read_only=True, allow_null=True)
+    warehouse_name = serializers.CharField(source="warehouse.name", read_only=True)
+    product_name = serializers.CharField(source="product.name", read_only=True)
+    product_sku = serializers.CharField(source="product.sku", read_only=True)
+    unit = serializers.CharField(source="product.unit", read_only=True)
+    variant_name = serializers.CharField(source="variant.name", read_only=True, allow_null=True)
+
+    class Meta:
+        model = ServiceRecipeItem
+        fields = [
+            "id", "company", "service", "service_name", "branch", "branch_name",
+            "warehouse", "warehouse_name", "product", "product_name", "product_sku",
+            "unit", "variant", "variant_name", "quantity", "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        tenant = request_tenant(self.context["request"])
+        service = attrs.get("service", getattr(self.instance, "service", None))
+        branch = attrs.get("branch", getattr(self.instance, "branch", None))
+        warehouse = attrs.get("warehouse", getattr(self.instance, "warehouse", None))
+        product = attrs.get("product", getattr(self.instance, "product", None))
+        variant = attrs.get("variant", getattr(self.instance, "variant", None))
+        quantity = attrs.get("quantity", getattr(self.instance, "quantity", None))
+
+        for field, value in (("service", service), ("branch", branch),
+                             ("warehouse", warehouse), ("product", product), ("variant", variant)):
+            if value is not None and value.company_id != tenant.id:
+                raise serializers.ValidationError({field: "El recurso debe pertenecer a la empresa activa."})
+        if branch is None and warehouse and warehouse.branch_id is not None:
+            raise serializers.ValidationError({"branch": "Indica la sucursal asociada a esta bodega."})
+        if warehouse and not warehouse.active:
+            raise serializers.ValidationError({"warehouse": "La bodega debe estar activa."})
+        if warehouse and branch and warehouse.branch_id not in (None, branch.id):
+            raise serializers.ValidationError({"warehouse": "La bodega debe corresponder a la sucursal elegida."})
+        if service and branch:
+            assigned_branches = service.branches.all()
+            if assigned_branches.exists() and not assigned_branches.filter(pk=branch.pk).exists():
+                raise serializers.ValidationError({"branch": "El servicio no está disponible en esta sucursal."})
+        elif service and branch is None and service.branches.exists():
+            raise serializers.ValidationError({"branch": "Selecciona una sucursal para este servicio."})
+        if product and (product.kind != Product.Kind.STOCK or not product.active):
+            raise serializers.ValidationError({"product": "Selecciona un insumo activo con control de stock."})
+        if product and product.track_serials:
+            raise serializers.ValidationError({"product": "Los productos serializados requieren asignar una serie manualmente y no pueden consumirse automáticamente."})
+        if variant and product and variant.product_id != product.id:
+            raise serializers.ValidationError({"variant": "La variante no pertenece al producto elegido."})
+        if variant and not variant.active:
+            raise serializers.ValidationError({"variant": "La variante está inactiva."})
+        if quantity is not None and quantity <= 0:
+            raise serializers.ValidationError({"quantity": "La cantidad debe ser mayor que cero."})
+        if service and warehouse and product:
+            duplicate = ServiceRecipeItem.objects.filter(
+                company=tenant, service=service, branch=branch,
+                warehouse=warehouse, product=product, variant=variant,
+            )
+            if self.instance:
+                duplicate = duplicate.exclude(pk=self.instance.pk)
+            if duplicate.exists():
+                raise serializers.ValidationError("Este insumo ya está configurado para el servicio, sucursal y bodega.")
         return attrs
 
 
@@ -385,6 +493,8 @@ class ManualMovementSerializer(RejectCompanyMixin, serializers.Serializer):
     )
     kind = serializers.ChoiceField(choices=[
         InventoryMovement.Kind.ENTRY, InventoryMovement.Kind.EXIT,
+        InventoryMovement.Kind.INTERNAL_CONSUMPTION, InventoryMovement.Kind.LOSS,
+        InventoryMovement.Kind.EXPIRED, InventoryMovement.Kind.DAMAGED,
     ])
     quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
     unit_cost = serializers.DecimalField(
@@ -408,6 +518,11 @@ class ManualMovementSerializer(RejectCompanyMixin, serializers.Serializer):
                 raise serializers.ValidationError(
                     {"variant": "La variante no pertenece al producto."},
                 )
+        if attrs["kind"] in {
+            InventoryMovement.Kind.INTERNAL_CONSUMPTION, InventoryMovement.Kind.LOSS,
+            InventoryMovement.Kind.EXPIRED, InventoryMovement.Kind.DAMAGED,
+        } and not attrs.get("note", "").strip():
+            raise serializers.ValidationError({"note": "Indica el motivo del consumo o ajuste."})
         return attrs
 
 
@@ -420,6 +535,10 @@ class PurchaseLineSerializer(serializers.ModelSerializer):
     quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
     received_quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
     pending_quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
+    returned_quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
+    returnable_quantity = serializers.DecimalField(max_digits=14, decimal_places=3, read_only=True)
+    return_batches = serializers.SerializerMethodField()
+    return_serials = serializers.SerializerMethodField()
     unit_cost = serializers.DecimalField(max_digits=14, decimal_places=4, read_only=True)
     subtotal = serializers.DecimalField(max_digits=18, decimal_places=4, read_only=True)
     track_batches = serializers.BooleanField(source="product.track_batches", read_only=True)
@@ -428,9 +547,41 @@ class PurchaseLineSerializer(serializers.ModelSerializer):
     class Meta:
         model = PurchaseLine
         fields = ["id", "product", "product_name", "product_sku", "variant", "variant_name",
-                  "quantity", "received_quantity", "pending_quantity", "unit_cost", "lot_code",
+                  "quantity", "received_quantity", "pending_quantity", "returned_quantity",
+                  "returnable_quantity", "return_batches", "return_serials", "unit_cost", "lot_code",
                   "expires_on", "subtotal", "track_batches", "track_serials"]
         read_only_fields = fields
+
+    def get_return_batches(self, obj):
+        if not obj.product.track_batches:
+            return []
+        received = InventoryMovement.objects.filter(
+            company=obj.company, kind=InventoryMovement.Kind.PURCHASE_RECEIPT,
+            reference_type="purchase_order", reference_id=str(obj.purchase_id),
+            product=obj.product, variant=obj.variant, batch__isnull=False,
+        ).values("batch_id", "batch__lot_code").annotate(quantity=Sum("quantity"))
+        result = []
+        for item in received:
+            returned = SupplierReturnLine.objects.filter(
+                company=obj.company, purchase_line=obj, batch_id=item["batch_id"],
+            ).aggregate(quantity=Sum("quantity"))["quantity"] or Decimal("0")
+            on_hand = StockBatch.objects.filter(pk=item["batch_id"]).values_list("quantity", flat=True).first() or Decimal("0")
+            available = min(item["quantity"] - returned, on_hand)
+            if available > 0:
+                result.append({"id": str(item["batch_id"]), "lot_code": item["batch__lot_code"],
+                               "returnable_quantity": str(available)})
+        return result
+
+    def get_return_serials(self, obj):
+        if not obj.product.track_serials:
+            return []
+        return list(StockSerial.objects.filter(
+            company=obj.company, product=obj.product, variant=obj.variant,
+            warehouse=obj.purchase.warehouse, status=StockSerial.Status.IN_STOCK,
+            movements__kind=InventoryMovement.Kind.PURCHASE_RECEIPT,
+            movements__reference_type="purchase_order",
+            movements__reference_id=str(obj.purchase_id),
+        ).values_list("serial", flat=True).distinct())
 
 
 class SupplierPaymentSerializer(serializers.ModelSerializer):
@@ -445,6 +596,27 @@ class SupplierPaymentSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class SupplierReturnLineSerializer(serializers.ModelSerializer):
+    purchase_line = serializers.UUIDField(source="purchase_line_id", read_only=True)
+    product_name = serializers.CharField(source="purchase_line.product.name", read_only=True)
+    batch_code = serializers.CharField(source="batch.lot_code", read_only=True, allow_null=True)
+
+    class Meta:
+        model = SupplierReturnLine
+        fields = ["id", "purchase_line", "product_name", "quantity", "batch", "batch_code", "serials"]
+        read_only_fields = fields
+
+
+class SupplierReturnSerializer(serializers.ModelSerializer):
+    lines = SupplierReturnLineSerializer(many=True, read_only=True)
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True, allow_null=True)
+
+    class Meta:
+        model = SupplierReturn
+        fields = ["id", "purchase", "reason", "created_by_email", "created_at", "lines"]
+        read_only_fields = fields
+
+
 class PurchaseOrderSerializer(serializers.ModelSerializer):
     company = serializers.UUIDField(source="company_id", read_only=True)
     supplier = serializers.UUIDField(source="supplier_id", read_only=True)
@@ -456,9 +628,11 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
     total = serializers.DecimalField(max_digits=18, decimal_places=4, read_only=True)
     paid_amount = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
     balance_due = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
+    supplier_credit = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
     payment_status = serializers.CharField(read_only=True)
     payment_status_display = serializers.SerializerMethodField()
     payments = SupplierPaymentSerializer(many=True, read_only=True)
+    supplier_returns = SupplierReturnSerializer(many=True, read_only=True)
     created_by_email = serializers.EmailField(source="created_by.email", read_only=True, allow_null=True)
 
     class Meta:
@@ -466,8 +640,8 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
         fields = ["id", "company", "number", "supplier", "supplier_name", "warehouse",
                   "warehouse_name", "status", "status_display", "expected_at", "due_date",
                   "ordered_at", "received_at", "canceled_at", "notes", "lines", "total",
-                  "paid_amount", "balance_due", "payment_status", "payment_status_display",
-                  "payments", "created_by_email", "created_at", "updated_at"]
+                  "paid_amount", "balance_due", "supplier_credit", "payment_status", "payment_status_display",
+                  "payments", "supplier_returns", "created_by_email", "created_at", "updated_at"]
         read_only_fields = fields
 
     def get_payment_status_display(self, obj):
@@ -502,6 +676,22 @@ class PurchaseReceiptLineInputSerializer(RejectCompanyMixin, serializers.Seriali
 class PurchaseReceiveSerializer(RejectCompanyMixin, serializers.Serializer):
     lines = PurchaseReceiptLineInputSerializer(many=True, required=False)
     note = serializers.CharField(required=False, allow_blank=True, max_length=240)
+
+
+class SupplierReturnLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
+    purchase_line = serializers.PrimaryKeyRelatedField(queryset=PurchaseLine.objects.all())
+    quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
+    batch = serializers.PrimaryKeyRelatedField(
+        queryset=StockBatch.objects.all(), required=False, allow_null=True,
+    )
+    serials = serializers.ListField(
+        child=serializers.CharField(max_length=120), required=False, allow_empty=True,
+    )
+
+
+class SupplierReturnInputSerializer(RejectCompanyMixin, serializers.Serializer):
+    reason = serializers.CharField(max_length=240)
+    lines = SupplierReturnLineInputSerializer(many=True, allow_empty=False)
 
 
 class SupplierPaymentInputSerializer(RejectCompanyMixin, serializers.Serializer):

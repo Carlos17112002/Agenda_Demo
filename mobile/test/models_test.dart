@@ -171,6 +171,30 @@ void main() {
     expect(variant.active, isTrue);
   });
 
+  test('CustomerRecord expone el perfil CRM y sus etiquetas', () {
+    final customer = CustomerRecord({
+      'id': 'customer-1',
+      'first_name': 'Ana',
+      'last_name': 'Díaz',
+      'email': 'ana@example.com',
+      'phone': '+56911111111',
+      'address': 'Providencia',
+      'birth_date': '1995-04-12',
+      'preferred_worker_name': 'Paula Rojas',
+      'tags': ['Frecuente', 'Coloración'],
+      'active': true,
+    });
+
+    expect(customer.name, 'Ana Díaz');
+    expect(customer.email, 'ana@example.com');
+    expect(customer.phone, '+56911111111');
+    expect(customer.address, 'Providencia');
+    expect(customer.birthDate, '1995-04-12');
+    expect(customer.preferredWorkerName, 'Paula Rojas');
+    expect(customer.tags, ['Frecuente', 'Coloración']);
+    expect(customer.active, isTrue);
+  });
+
   test('BatchRecord interpreta vencimiento y estado', () {
     final record = BatchRecord({
       'id': 'b1', 'lot_code': 'L-1', 'product_name': 'Tinte', 'warehouse_name': 'Central',

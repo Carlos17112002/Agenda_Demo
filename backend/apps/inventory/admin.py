@@ -3,15 +3,16 @@ from django.contrib import admin
 from apps.tenancy.admin import TenantScopedAdmin
 
 from .models import (
-    Category, Document, InventoryMovement, Product, PurchaseLine, PurchaseOrder, StockBalance,
-    StockBatch, StockSerial, Stocktake, StocktakeLine, Supplier, SupplierPayment, Transfer,
+    Category, CustomerReturn, CustomerReturnLine, Document, InventoryMovement, Product, PurchaseLine, PurchaseOrder, StockBalance,
+    ServiceRecipeItem, ServiceRecipeSnapshot, StockBatch, StockSerial, Stocktake, StocktakeLine, Supplier, SupplierPayment,
+    SupplierReturn, SupplierReturnLine, Transfer,
     TransferLine, Warehouse,
 )
 
 
 @admin.register(Category)
 class CategoryAdmin(TenantScopedAdmin):
-    list_display = ("name", "company", "active")
+    list_display = ("name", "parent", "company", "active")
     list_filter = ("active", "company")
     search_fields = ("name",)
 
@@ -36,6 +37,30 @@ class WarehouseAdmin(TenantScopedAdmin):
     list_display = ("name", "code", "branch", "active", "company")
     list_filter = ("active", "company", "branch")
     search_fields = ("name", "code", "address")
+
+
+@admin.register(ServiceRecipeItem)
+class ServiceRecipeItemAdmin(TenantScopedAdmin):
+    list_display = ("service", "branch", "warehouse", "product", "variant", "quantity", "company")
+    list_filter = ("company", "branch", "warehouse")
+    search_fields = ("service__name", "product__name", "product__sku")
+
+
+@admin.register(ServiceRecipeSnapshot)
+class ServiceRecipeSnapshotAdmin(TenantScopedAdmin):
+    list_display = ("booking", "product_name", "warehouse", "quantity", "consumed_at", "company")
+    list_filter = ("company", "consumed_at", "warehouse")
+    search_fields = ("product_name", "product_sku", "booking__public_code")
+    readonly_fields = [field.name for field in ServiceRecipeSnapshot._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Supplier)
@@ -189,4 +214,60 @@ class StocktakeAdmin(TenantScopedAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+
+class CustomerReturnLineInline(admin.TabularInline):
+    model = CustomerReturnLine
+    extra = 0
+    readonly_fields = [field.name for field in CustomerReturnLine._meta.fields]
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(CustomerReturn)
+class CustomerReturnAdmin(TenantScopedAdmin):
+    list_display = ("created_at", "sale", "reason", "created_by", "company")
+    list_filter = ("company",)
+    search_fields = ("sale__number", "reason")
+    readonly_fields = [field.name for field in CustomerReturn._meta.fields]
+    inlines = [CustomerReturnLineInline]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class SupplierReturnLineInline(admin.TabularInline):
+    model = SupplierReturnLine
+    extra = 0
+    readonly_fields = [field.name for field in SupplierReturnLine._meta.fields]
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(SupplierReturn)
+class SupplierReturnAdmin(TenantScopedAdmin):
+    list_display = ("created_at", "purchase", "reason", "created_by", "company")
+    list_filter = ("company",)
+    search_fields = ("purchase__number", "reason")
+    readonly_fields = [field.name for field in SupplierReturn._meta.fields]
+    inlines = [SupplierReturnLineInline]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False

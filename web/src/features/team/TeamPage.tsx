@@ -1,17 +1,19 @@
 import { useState } from 'react';
 
 import { PageHeader } from '../../components/ui/PageHeader';
+import { BranchClosuresSection } from './BranchClosuresSection';
 import { BlockedSlotsSection, TimeOffSection } from './ExceptionsSection';
 import { ScheduleSection } from './ScheduleSection';
 import { WorkersSection } from './WorkersSection';
 
-type TeamTab = 'workers' | 'schedule' | 'timeoff' | 'blocked';
+type TeamTab = 'workers' | 'schedule' | 'timeoff' | 'blocked' | 'closures';
 
 const TABS: { id: TeamTab; label: string }[] = [
   { id: 'workers', label: 'Trabajadores' },
   { id: 'schedule', label: 'Horario' },
   { id: 'timeoff', label: 'Ausencias' },
   { id: 'blocked', label: 'Bloqueos' },
+  { id: 'closures', label: 'Feriados y cierres' },
 ];
 
 export function TeamPage() {
@@ -68,6 +70,9 @@ export function TeamPage() {
         {tab === 'blocked' ? (
           <BlockedSlotsSection workerId={workerId} onWorkerChange={setWorkerId} />
         ) : null}
+      </div>
+      <div role="tabpanel" id="team-panel-closures" aria-labelledby="team-tab-closures" hidden={tab !== 'closures'}>
+        {tab === 'closures' ? <BranchClosuresSection /> : null}
       </div>
     </section>
   );

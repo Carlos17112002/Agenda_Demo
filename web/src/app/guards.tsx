@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 
 import { useAuth } from '../auth/AuthProvider';
 import { Skeleton } from '../components/ui/Skeleton';
+import { StatusPage } from '../components/ui/StatusPage';
 import { firstAllowedPath } from '../lib/permissions';
 
 function FullPageLoading() {
@@ -79,25 +80,15 @@ export function AccessDeniedPage() {
   const { can, hasFeature } = useAuth();
   const target = firstAllowedPath(can, hasFeature);
   return (
-    <section className="mx-auto max-w-lg rounded-lg border border-line bg-panel p-8 text-center">
-      <h1 className="text-xl font-semibold text-ink">Acceso restringido</h1>
-      <p className="mt-2 text-sm text-muted">
-        No tienes permiso para esta sección con tu rol actual.
-      </p>
-      {target !== '/sin-acceso' ? (
-        <Link className="mt-4 inline-block text-sm font-medium text-brand underline" to={target}>
-          Ir a una sección disponible
-        </Link>
-      ) : null}
-    </section>
+    <StatusPage
+      kind="forbidden"
+      actionTo={target === '/sin-acceso' ? undefined : target}
+      actionLabel="Ir a una sección disponible"
+      showAction={target !== '/sin-acceso'}
+    />
   );
 }
 
 export function NotFoundPage() {
-  return (
-    <section className="mx-auto max-w-lg rounded-lg border border-line bg-panel p-8 text-center">
-      <h1 className="text-xl font-semibold text-ink">Página no encontrada</h1>
-      <p className="mt-2 text-sm text-muted">La ruta solicitada no existe en el panel.</p>
-    </section>
-  );
+  return <StatusPage kind="not-found" />;
 }

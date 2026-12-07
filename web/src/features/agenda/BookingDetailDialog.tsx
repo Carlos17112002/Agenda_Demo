@@ -37,6 +37,8 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [cancelMode, setCancelMode] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [cancelSeriesMode, setCancelSeriesMode] = useState(false);
+  const [cancelSeriesReason, setCancelSeriesReason] = useState('');
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduleWorker, setRescheduleWorker] = useState('');
@@ -50,6 +52,8 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
     setActionError(null);
     setCancelMode(false);
     setCancelReason('');
+    setCancelSeriesMode(false);
+    setCancelSeriesReason('');
     setRescheduleOpen(false);
     setRescheduleDate(formatDateISO(booking.start_at, timezone));
     setRescheduleWorker(booking.worker);
@@ -123,6 +127,23 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
       onChanged(updated);
     } catch (error) {
       setActionError(messageOf(error, 'No se pudieron guardar las notas.'));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function cancelSeriesFromHere() {
+    setBusyAction('cancel-series');
+    setActionError(null);
+    try {
+      const result = await agendaApi.cancelBookingSeries(booking!.id, cancelSeriesReason.trim());
+      invalidate();
+      const updated = result.bookings.find((item) => item.id === booking!.id);
+      if (updated) onChanged(updated);
+      setCancelSeriesMode(false);
+      setCancelSeriesReason('');
+    } catch (error) {
+      setActionError(messageOf(error, 'No se pudo cancelar la serie.'));
     } finally {
       setBusyAction(null);
     }
@@ -204,6 +225,15 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
         </div>
       </dl>
 
+      {booking.recurrence_series ? (
+        <p className="mt-3 rounded-md bg-surface px-3 py-2 text-sm text-muted">
+          Cita {booking.recurrence_index} de {booking.recurrence_count} · cada{' '}
+          {booking.recurrence_interval_weeks === 1
+            ? 'semana'
+            : `${booking.recurrence_interval_weeks} semanas`}.
+        </p>
+      ) : null}
+
       {canWrite ? (
         <div className="mt-4">
           <Field label="Notas" htmlFor="booking-detail-notes">
@@ -260,7 +290,33 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
             <Button variant="secondary" onClick={() => setRescheduleOpen((value) => !value)}>
               Reprogramar
             </Button>
+            {booking.recurrence_series ? (
+              <Button variant="danger" onClick={() => setCancelSeriesMode((value) => !value)}>
+                Cancelar esta y las próximas
+              </Button>
+            ) : null}
           </div>
+
+          {cancelSeriesMode ? (
+            <div className="rounded-md border border-danger/40 bg-danger-soft/40 p-3">
+              <p className="text-sm text-ink">Las citas anteriores de esta serie se conservarán.</p>
+              <Field label="Motivo de cancelación" htmlFor="booking-cancel-series-reason">
+                <Input
+                  id="booking-cancel-series-reason"
+                  value={cancelSeriesReason}
+                  onChange={(event) => setCancelSeriesReason(event.target.value)}
+                />
+              </Field>
+              <Button
+                className="mt-2"
+                variant="danger"
+                loading={busyAction === 'cancel-series'}
+                onClick={() => void cancelSeriesFromHere()}
+              >
+                Confirmar cancelación de la serie
+              </Button>
+            </div>
+          ) : null}
 
           {cancelMode ? (
             <div className="rounded-md border border-danger/40 bg-danger-soft/40 p-3">

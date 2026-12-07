@@ -3,9 +3,20 @@ from django.test import TestCase
 from apps.identity.models import Membership
 from apps.tenancy.models import Branch
 from apps.tenancy.tests.utils import (
-    make_company, make_context, make_membership, make_user, tenant_client,
+    make_company,
+    make_context,
+    make_membership,
+    make_user,
+    tenant_client,
 )
-from apps.workforce.models import BlockedSlot, Break, TimeOff, WorkerProfile, WorkingHours
+from apps.workforce.models import (
+    BlockedSlot,
+    BranchClosure,
+    Break,
+    TimeOff,
+    WorkerProfile,
+    WorkingHours,
+)
 
 
 class WorkforceApiTests(TestCase):
@@ -47,8 +58,17 @@ class WorkforceApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_worker_role_cannot_manage_workers(self):
+        worker = self._worker()
         staff_client = tenant_client(self.staff_user, make_context(self.staff_user, self.company))
         self.assertEqual(self._create_worker(client=staff_client).status_code, 403)
+        response = staff_client.patch(
+            "/api/v1/workers/bulk-update/",
+            {"ids": [str(worker.pk)], "active": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        worker.refresh_from_db()
+        self.assertTrue(worker.active)
 
     def test_working_hours_validation_and_overlap(self):
         worker = self._worker()
@@ -146,3 +166,22 @@ class WorkforceApiTests(TestCase):
         }, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(BlockedSlot.objects.count(), 1)
+
+    def test_branch_closures_validate_branch_range_and_overlaps(self):
+        payload = {
+            "branch": str(self.branch.id),
+            "starts_at": "2026-12-25T00:00:00Z",
+            "ends_at": "2026-12-26T00:00:00Z",
+            "reason": "Navidad",
+        }
+        created = self.client.post("/api/v1/branch-closures/", payload, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        closure = BranchClosure.objects.get(pk=created.data["id"])
+        self.assertEqual(closure.company, self.company)
+        self.assertEqual(closure.branch, self.branch)
+        overlap = {**payload, "starts_at": "2026-12-25T12:00:00Z"}
+        self.assertEqual(self.client.post("/api/v1/branch-closures/", overlap, format="json").status_code, 400)
+        invalid = {**payload, "ends_at": payload["starts_at"]}
+        self.assertEqual(self.client.post("/api/v1/branch-closures/", invalid, format="json").status_code, 400)
+        foreign = {**payload, "branch": str(self.foreign_branch.id)}
+        self.assertIn(self.client.post("/api/v1/branch-closures/", foreign, format="json").status_code, {400, 403})

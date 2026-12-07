@@ -6,14 +6,16 @@ from django.core import mail
 from django.test import TestCase
 
 from apps.audit.models import AuditEvent
-from apps.bookings.models import Booking
+from apps.bookings.models import Booking, BookingSeries
 from apps.catalog.models import Service
 from apps.customers.models import Customer
 from apps.identity.models import Membership
+from apps.inventory.models import InventoryMovement, Product, ServiceRecipeItem, StockBalance, Warehouse
+from apps.inventory.services import create_manual_movement
 from apps.notifications.models import Notification
 from apps.tenancy.models import Branch
 from apps.tenancy.tests.utils import make_context, make_membership, make_user, tenant_client
-from apps.workforce.models import BlockedSlot, Break, TimeOff, WorkerProfile, WorkingHours
+from apps.workforce.models import BranchClosure, BlockedSlot, Break, TimeOff, WorkerProfile, WorkingHours
 
 from .utils import BookingScenarioMixin, local_dt, parse_api_datetime, utc_iso
 
@@ -80,6 +82,144 @@ class BookingApiTests(BookingScenarioMixin, TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(booking.public_code, mail.outbox[0].body)
 
+    def test_service_recipe_is_snapshotted_and_consumed_once_on_completion(self):
+        product = Product.objects.create(company=self.company, sku="INK-1", name="Tinte")
+        warehouse = Warehouse.objects.create(company=self.company, branch=self.branch, name="Centro", code="CENTRO")
+        create_manual_movement(company=self.company, warehouse=warehouse, product=product,
+                               kind=InventoryMovement.Kind.ENTRY, quantity=Decimal("5"),
+                               unit_cost=Decimal("100"), actor=self.owner)
+        recipe = ServiceRecipeItem.objects.create(
+            company=self.company, service=self.service, branch=self.branch,
+            warehouse=warehouse, product=product, quantity=Decimal("0.500"),
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.create_booking()
+        self.assertEqual(response.status_code, 201, response.data)
+        booking = Booking.objects.get(pk=response.data["id"])
+        snapshot = booking.service_recipe_snapshots.get()
+        self.assertEqual(snapshot.recipe_item_id, recipe.id)
+        self.assertEqual(snapshot.quantity, Decimal("0.500"))
+
+        recipe.quantity = Decimal("1.000")
+        recipe.save(update_fields=["quantity", "updated_at"])
+        completed = self.action(booking, "complete")
+        self.assertEqual(completed.status_code, 200, completed.data)
+        balance = StockBalance.objects.get(company=self.company, warehouse=warehouse, product=product)
+        self.assertEqual(balance.quantity, Decimal("4.500"))
+        snapshot.refresh_from_db()
+        self.assertIsNotNone(snapshot.consumed_at)
+        movement = InventoryMovement.objects.get(kind=InventoryMovement.Kind.SERVICE_CONSUMPTION)
+        self.assertEqual(movement.reference_type, "booking")
+        self.assertEqual(movement.quantity, Decimal("0.500"))
+
+        repeated = self.action(booking, "complete")
+        self.assertEqual(repeated.status_code, 200)
+        balance.refresh_from_db()
+        self.assertEqual(balance.quantity, Decimal("4.500"))
+        self.assertEqual(InventoryMovement.objects.filter(kind=InventoryMovement.Kind.SERVICE_CONSUMPTION).count(), 1)
+
+    def test_insufficient_recipe_stock_rolls_back_booking_completion(self):
+        product = Product.objects.create(company=self.company, sku="INK-2", name="Tinte")
+        warehouse = Warehouse.objects.create(company=self.company, branch=self.branch, name="Centro", code="CENTRO")
+        ServiceRecipeItem.objects.create(
+            company=self.company, service=self.service, branch=self.branch,
+            warehouse=warehouse, product=product, quantity=Decimal("1.000"),
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.create_booking()
+        booking = Booking.objects.get(pk=response.data["id"])
+        completed = self.action(booking, "complete")
+        self.assertEqual(completed.status_code, 409, completed.data)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.SCHEDULED)
+        self.assertFalse(InventoryMovement.objects.filter(kind=InventoryMovement.Kind.SERVICE_CONSUMPTION).exists())
+
+    def test_recurring_series_creates_local_weekly_occurrences_atomically(self):
+        response = self.client.post("/api/v1/bookings/recurring/", {
+            **self.booking_payload(local_dt(self.day, 10)),
+            "interval_weeks": 2, "occurrence_count": 3, "notes": "Control periódico",
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["occurrence_count"], 3)
+        self.assertEqual(len(response.data["bookings"]), 3)
+        series = BookingSeries.objects.get(pk=response.data["id"])
+        self.assertEqual(series.company, self.company)
+        self.assertEqual(series.created_by, self.owner)
+        occurrences = list(series.occurrences.order_by("recurrence_index"))
+        self.assertEqual([item.recurrence_index for item in occurrences], [1, 2, 3])
+        self.assertEqual([item.start_at for item in occurrences], [
+            local_dt(self.day, 10), local_dt(self.day + timedelta(days=14), 10),
+            local_dt(self.day + timedelta(days=28), 10),
+        ])
+        self.assertEqual([item["recurrence_count"] for item in response.data["bookings"]], [3, 3, 3])
+        self.assertEqual(Booking.objects.count(), 3)
+
+    def test_recurring_series_rolls_back_every_occurrence_on_conflict(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            occupied = self.create_booking(local_dt(self.day + timedelta(days=14), 10))
+        self.assertEqual(occupied.status_code, 201)
+        response = self.client.post("/api/v1/bookings/recurring/", {
+            **self.booking_payload(local_dt(self.day, 10)),
+            "interval_weeks": 2, "occurrence_count": 3,
+        }, format="json")
+        self.assertEqual(response.status_code, 409, response.data)
+        self.assertEqual(Booking.objects.count(), 1)
+        self.assertEqual(BookingSeries.objects.count(), 0)
+
+    def test_cancel_series_from_occurrence_cancels_it_and_later_occurrences(self):
+        created = self.client.post("/api/v1/bookings/recurring/", {
+            **self.booking_payload(local_dt(self.day, 10)),
+            "interval_weeks": 1, "occurrence_count": 3,
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        occurrences = created.data["bookings"]
+        response = self.client.post(
+            f"/api/v1/bookings/{occurrences[1]['id']}/cancel-series/",
+            {"reason": "El cliente suspendió el plan"}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["canceled_count"], 2)
+        self.assertEqual(list(Booking.objects.order_by("recurrence_index").values_list("status", flat=True)), [
+            Booking.Status.SCHEDULED, Booking.Status.CANCELED, Booking.Status.CANCELED,
+        ])
+        self.assertEqual(BookingSeries.objects.get(pk=created.data["id"]).status, BookingSeries.Status.ACTIVE)
+
+    def test_recurring_series_respects_the_booking_horizon(self):
+        response = self.client.post("/api/v1/bookings/recurring/", {
+            **self.booking_payload(local_dt(self.day, 10)),
+            "interval_weeks": 4, "occurrence_count": 13,
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(BookingSeries.objects.count(), 0)
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_workers_can_create_only_their_own_series(self):
+        staff_user = make_user("series-worker@example.com")
+        staff_membership = make_membership(staff_user, self.company, Membership.Role.WORKER)
+        self.worker.membership = staff_membership
+        self.worker.save(update_fields=["membership"])
+        other_worker = self.add_worker("Bruno")
+        with self.captureOnCommitCallbacks(execute=True):
+            foreign = self.client.post("/api/v1/bookings/recurring/", {
+                **self.booking_payload(local_dt(self.day, 10), worker=str(other_worker.id)),
+                "interval_weeks": 1, "occurrence_count": 2,
+            }, format="json")
+        self.assertEqual(foreign.status_code, 201, foreign.data)
+
+        worker_client = tenant_client(staff_user, make_context(staff_user, self.company))
+        self.assertEqual(worker_client.get(
+            f"/api/v1/bookings/{foreign.data['bookings'][0]['id']}/",
+        ).status_code, 404)
+        self.assertEqual(worker_client.post(
+            f"/api/v1/bookings/{foreign.data['bookings'][0]['id']}/cancel-series/", {}, format="json",
+        ).status_code, 404)
+        own = worker_client.post("/api/v1/bookings/recurring/", {
+            **self.booking_payload(local_dt(self.day, 10)),
+            "interval_weeks": 1, "occurrence_count": 2,
+        }, format="json")
+        self.assertEqual(own.status_code, 201, own.data)
+        self.assertEqual(len(own.data["bookings"]), 2)
+
     def test_conflicts_off_grid_and_outside_shift_are_rejected(self):
         off_grid = self.create_booking(local_dt(self.day, 10, 7))
         self.assertEqual(off_grid.status_code, 409, off_grid.data)
@@ -143,6 +283,19 @@ class BookingApiTests(BookingScenarioMixin, TestCase):
         self.assertNotIn("11:15", labels)
         self.assertIn("11:30", labels)
         self.assertEqual(self.create_booking(local_dt(self.day, 11)).status_code, 409)
+
+    def test_branch_closure_removes_slots_and_rejects_new_bookings(self):
+        BranchClosure.objects.create(
+            company=self.company, branch=self.branch,
+            starts_at=local_dt(self.day, 10), ends_at=local_dt(self.day, 11), reason="Feriado local",
+        )
+        labels = self.labels(self.availability())
+        self.assertNotIn("10:00", labels)
+        self.assertNotIn("10:15", labels)
+        self.assertNotIn("10:30", labels)
+        self.assertNotIn("10:45", labels)
+        self.assertIn("11:00", labels)
+        self.assertEqual(self.create_booking(local_dt(self.day, 10)).status_code, 409)
 
     def test_booking_validates_active_targets_and_future_start(self):
         self.service.active = False

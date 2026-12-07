@@ -7,7 +7,7 @@ export function PublicFooter() {
   return (
     <footer className="mt-16 border-t border-line/70 py-8 print:hidden">
       <div className="mx-auto flex max-w-6xl flex-col gap-3 px-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-        <p>© 2026 AGENDA · Hecho en Chile</p>
+        <p>© {new Date().getFullYear()} AGENDA · Hecho en Chile</p>
         <nav aria-label="Legal" className="flex flex-wrap gap-4">
           <Link to="/legal/terminos" className="hover:text-ink">
             Términos

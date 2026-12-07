@@ -28,7 +28,8 @@ function renderTab() {
 const line = {
   id: 'line-1', product: 'product-1', product_name: 'Shampoo', product_sku: 'SKU-1',
   variant: null, variant_name: null, quantity: '5.000', received_quantity: '2.000',
-  pending_quantity: '3.000', unit_cost: '1000.0000', lot_code: '', expires_on: null,
+  pending_quantity: '3.000', returned_quantity: '0.000', returnable_quantity: '2.000',
+  return_batches: [], return_serials: [], unit_cost: '1000.0000', lot_code: '', expires_on: null,
   subtotal: '5000.0000', track_batches: false, track_serials: false,
 };
 
@@ -39,7 +40,8 @@ const purchase: PurchaseOrder = {
   expected_at: null, due_date: '2026-12-15', ordered_at: '2026-12-01T10:00:00Z',
   received_at: null, canceled_at: null, notes: '', lines: [line], total: '5000.0000',
   paid_amount: '2000.00', balance_due: '3000.00', payment_status: 'partial',
-  payment_status_display: 'Abonada', payments: [], created_by_email: 'owner@agenda.app',
+  supplier_credit: '0.00', payment_status_display: 'Abonada', payments: [], supplier_returns: [],
+  created_by_email: 'owner@agenda.app',
   created_at: '', updated_at: '',
 };
 
@@ -113,6 +115,77 @@ describe('InventoryPurchasesTab', () => {
     await userEvent.type(amount, '3000');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar pago' }));
     await waitFor(() => expect(payload).toMatchObject({ amount: '3000' }));
+  });
+
+  test('registra devolución al proveedor con motivo y cantidad', async () => {
+    mockCatalogs();
+    let payload: unknown = null;
+    server.use(
+      http.get('http://api.test/api/v1/purchases/', () =>
+        HttpResponse.json({ count: 1, next: null, previous: null, results: [purchase] })),
+      http.post('http://api.test/api/v1/purchases/po-1/returns/', async ({ request }) => {
+        payload = await request.json();
+        return HttpResponse.json(purchase, { status: 201 });
+      }),
+    );
+    renderTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Devolver' }));
+    await userEvent.type(screen.getByLabelText('Cantidad'), '1');
+    await userEvent.type(screen.getByLabelText('Motivo obligatorio'), 'Producto dañado en recepción');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar devolución' }));
+    await waitFor(() => expect(payload).not.toBeNull());
+    expect(payload).toMatchObject({
+      reason: 'Producto dañado en recepción',
+      lines: [{ purchase_line: 'line-1', quantity: '1' }],
+    });
+  });
+
+  test('devolución por lote usa el lote recibido', async () => {
+    mockCatalogs();
+    let payload: unknown = null;
+    const lotLine = { ...line, track_batches: true,
+      return_batches: [{ id: 'batch-1', lot_code: 'L-1', returnable_quantity: '2.000' }] };
+    server.use(
+      http.get('http://api.test/api/v1/purchases/', () => HttpResponse.json({
+        count: 1, next: null, previous: null, results: [{ ...purchase, lines: [lotLine] }],
+      })),
+      http.post('http://api.test/api/v1/purchases/po-1/returns/', async ({ request }) => {
+        payload = await request.json();
+        return HttpResponse.json(purchase, { status: 201 });
+      }),
+    );
+    renderTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Devolver' }));
+    await userEvent.type(screen.getByLabelText('Cantidad'), '1');
+    await userEvent.selectOptions(screen.getByLabelText('Lote'), 'batch-1');
+    await userEvent.type(screen.getByLabelText('Motivo obligatorio'), 'Daño del lote');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar devolución' }));
+    await waitFor(() => expect(payload).toMatchObject({
+      lines: [{ purchase_line: 'line-1', quantity: '1', batch: 'batch-1' }],
+    }));
+  });
+
+  test('devolución de producto seriado envía las series seleccionadas', async () => {
+    mockCatalogs();
+    let payload: unknown = null;
+    const serialLine = { ...line, track_serials: true, return_serials: ['SN-R1', 'SN-R2'] };
+    server.use(
+      http.get('http://api.test/api/v1/purchases/', () => HttpResponse.json({
+        count: 1, next: null, previous: null, results: [{ ...purchase, lines: [serialLine] }],
+      })),
+      http.post('http://api.test/api/v1/purchases/po-1/returns/', async ({ request }) => {
+        payload = await request.json();
+        return HttpResponse.json(purchase, { status: 201 });
+      }),
+    );
+    renderTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Devolver' }));
+    await userEvent.selectOptions(screen.getByLabelText('Series devueltas'), 'SN-R1');
+    await userEvent.type(screen.getByLabelText('Motivo obligatorio'), 'Falla de fábrica');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar devolución' }));
+    await waitFor(() => expect(payload).toMatchObject({
+      lines: [{ purchase_line: 'line-1', quantity: '1', serials: ['SN-R1'] }],
+    }));
   });
 
   test('pide lote y vencimiento al recibir un producto con lotes', async () => {
