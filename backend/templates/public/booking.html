@@ -31,6 +31,7 @@
         data-availability-url="{{ availability_url }}"
         data-bookings-url="{{ bookings_url }}"
         data-detail-base="{{ detail_base }}"
+        data-receipt-base="{{ receipt_base }}"
         data-cancel-base="{{ cancel_base }}"
         data-reschedule-base="{{ reschedule_base }}"
         data-initial-code="{{ initial_code }}"
@@ -133,6 +134,9 @@
         <p class="lede">Guarda este código para consultar o cancelar tu reserva.</p>
         <p class="code" id="confirmation-code"></p>
         <dl class="detail-list" id="confirmation-detail"></dl>
+        <div class="actions">
+          <a id="download-receipt" class="ghost" href="#" hidden>Descargar comprobante PDF</a>
+        </div>
         <div id="cancel-error" class="alert" role="alert" hidden></div>
         <div id="reschedule-error" class="alert" role="alert" hidden></div>
         <div class="actions">

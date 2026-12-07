@@ -169,6 +169,11 @@ Variables: `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_
 
 El cron job que envía los recordatorios de reservas a 24 horas (`send_booking_reminders`, cada hora) está definido pero comentado porque Render no ofrece cron jobs en el plan free; al pasar la cuenta a Starter o superior, descomenta ese bloque del blueprint.
 
+Para probar el registro de tarjetas en Render, configura `MERCADOPAGO_ACCESS_TOKEN` y
+`MERCADOPAGO_WEBHOOK_SECRET` en el panel del servicio. El blueprint usa Mercado Pago en modo
+`sandbox`; para cobrar de verdad, cambia `MERCADOPAGO_MODE` a `production` y configura las
+credenciales de producción. AGENDA no almacena los datos completos de la tarjeta.
+
 Cuando ambos servicios estén vivos:
 
 - Panel: `https://agenda-demo-panel.onrender.com`

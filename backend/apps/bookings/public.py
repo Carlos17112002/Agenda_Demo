@@ -2,6 +2,7 @@ from datetime import timezone as dt_timezone
 
 from django.conf import settings
 from django.db import transaction
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound
@@ -17,13 +18,21 @@ from apps.workforce.models import WorkerProfile
 
 from .availability import branch_timezone, worker_slots
 from .models import Booking
+from .receipt_pdf import generate_booking_receipt_pdf
 from .serializers import (
-    AvailabilityQuerySerializer, PublicBookingCreateSerializer, PublicBookingSerializer,
-    PublicRescheduleSerializer, TransitionSerializer,
+    AvailabilityQuerySerializer,
+    PublicBookingCreateSerializer,
+    PublicBookingSerializer,
+    PublicRescheduleSerializer,
+    TransitionSerializer,
 )
 from .services import (
-    InvalidBookingState, create_booking, public_reschedule_allowed, resolve_public_customer,
-    reschedule_booking, transition_booking,
+    InvalidBookingState,
+    create_booking,
+    public_reschedule_allowed,
+    reschedule_booking,
+    resolve_public_customer,
+    transition_booking,
 )
 
 
@@ -160,6 +169,20 @@ class PublicBookingDetailView(PublicBaseView):
     def get(self, request, slug, code):
         company = public_company(slug)
         return Response(PublicBookingSerializer(find_public_booking(company, code)).data)
+
+
+class PublicBookingReceiptView(PublicBaseView):
+    def get(self, request, slug, code):
+        company = public_company(slug)
+        booking = find_public_booking(company, code)
+        response = HttpResponse(
+            generate_booking_receipt_pdf(booking), content_type="application/pdf",
+        )
+        response["Content-Disposition"] = (
+            f'attachment; filename="comprobante-reserva-{booking.public_code}.pdf"'
+        )
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class PublicBookingCancelView(PublicBaseView):

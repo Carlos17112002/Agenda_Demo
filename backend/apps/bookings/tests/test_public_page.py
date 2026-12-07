@@ -24,6 +24,11 @@ class PublicBookingPageTests(BookingScenarioMixin, TestCase):
         self.assertContains(response, 'data-theme="light"')
         self.assertContains(response, f'data-company-url="/api/v1/public/{self.company.slug}/"')
         self.assertContains(response, f'data-bookings-url="/api/v1/public/{self.company.slug}/bookings/"')
+        self.assertContains(
+            response,
+            f'data-receipt-base="/api/v1/public/{self.company.slug}/bookings/CODE/receipt/"',
+        )
+        self.assertContains(response, 'id="download-receipt"')
         self.assertContains(response, 'id="booking-app"')
         self.assertContains(response, "Corte")
 
@@ -65,6 +70,10 @@ class PublicBookingPageTests(BookingScenarioMixin, TestCase):
         self.assertContains(
             response,
             f'data-detail-base="/api/v1/public/{self.company.slug}/bookings/CODE/"',
+        )
+        self.assertContains(
+            response,
+            f'data-receipt-base="/api/v1/public/{self.company.slug}/bookings/CODE/receipt/"',
         )
 
     def test_page_uses_default_identity_when_no_branding_is_set(self):

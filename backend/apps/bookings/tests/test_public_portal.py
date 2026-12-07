@@ -125,6 +125,22 @@ class PublicPortalTests(BookingScenarioMixin, TestCase):
             self.public.get(self.url(f"bookings/{response.data['public_code'].lower()}/")).status_code, 200,
         )
 
+    def test_public_booking_receipt_downloads_pdf_with_confirmation_code(self):
+        created = self.public_booking()
+        self.assertEqual(created.status_code, 201, created.data)
+
+        response = self.public.get(
+            self.url(f"bookings/{created.data['public_code']}/receipt/"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertIn(
+            f"comprobante-reserva-{created.data['public_code']}.pdf",
+            response["Content-Disposition"],
+        )
+        self.assertTrue(response.content.startswith(b"%PDF-"))
+
     def test_public_booking_reuses_customer_and_rejects_conflicts(self):
         with self.captureOnCommitCallbacks(execute=True):
             self.assertEqual(self.public_booking(local_dt(self.day, 10)).status_code, 201)

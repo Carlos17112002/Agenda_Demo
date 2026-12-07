@@ -25,6 +25,7 @@ class PublicBookingPageView(View):
             "availability_url": reverse("public-availability", args=[company.slug]),
             "bookings_url": reverse("public-booking-create", args=[company.slug]),
             "detail_base": reverse("public-booking-detail", args=[company.slug, "CODE"]),
+            "receipt_base": reverse("public-booking-receipt", args=[company.slug, "CODE"]),
             "cancel_base": reverse("public-booking-cancel", args=[company.slug, "CODE"]),
             "reschedule_base": reverse("public-booking-reschedule", args=[company.slug, "CODE"]),
             "web_base_url": settings.AGENDA_WEB_BASE_URL,

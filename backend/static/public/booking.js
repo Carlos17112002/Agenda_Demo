@@ -33,6 +33,7 @@
   const confirmationHeading = $('confirmation-heading');
   const confirmationCode = $('confirmation-code');
   const confirmationDetail = $('confirmation-detail');
+  const downloadReceipt = $('download-receipt');
   const cancelError = $('cancel-error');
   const cancelButton = $('cancel-booking');
   const newBookingButton = $('new-booking');
@@ -50,6 +51,7 @@
     availability: root.dataset.availabilityUrl,
     bookings: root.dataset.bookingsUrl,
     detail: root.dataset.detailBase,
+    receipt: root.dataset.receiptBase,
     cancel: root.dataset.cancelBase,
     reschedule: root.dataset.rescheduleBase,
   };
@@ -329,6 +331,12 @@
       ? 'Esta reserva fue cancelada.'
       : 'Tu hora está reservada.';
     confirmationCode.textContent = booking.public_code || '';
+    downloadReceipt.hidden = !booking.public_code;
+    if (booking.public_code) {
+      downloadReceipt.href = endpoints.receipt.replace(
+        'CODE', encodeURIComponent(booking.public_code),
+      );
+    }
     clear(confirmationDetail);
     appendDetail('Servicio', booking.service_name);
     appendDetail('Profesional', booking.worker_name);

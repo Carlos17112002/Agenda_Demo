@@ -12,5 +12,7 @@ export function createBillingApi(client: ApiClient) {
       client.post<BillingSnapshot>('/api/v1/billing/payment-method/refresh/'),
     cancel: () =>
       client.post<BillingSnapshot>('/api/v1/billing/payment-method/cancel/'),
+    changePlan: (plan: string) =>
+      client.post<unknown>('/api/v1/subscription/change-plan/', { plan }),
   };
 }

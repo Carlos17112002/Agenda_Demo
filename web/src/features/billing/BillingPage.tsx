@@ -3,11 +3,12 @@ import { useEffect, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { queryKeys } from '../../api/queryKeys';
-import { billingApi } from '../../api/runtime';
+import { billingApi, publicAccountsApi } from '../../api/runtime';
 import { useAuth } from '../../auth/AuthProvider';
 import { Button } from '../../components/ui/Button';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { Skeleton } from '../../components/ui/Skeleton';
+import { featureSummary } from '../saas/planFormat';
 
 function money(value: string, currency: string) {
   const amount = Number(value);
@@ -35,14 +36,22 @@ export function BillingPage() {
   const { bootstrap, refreshBootstrap, logout } = useAuth();
   const queryClient = useQueryClient();
   const companyId = bootstrap?.company.id ?? '';
+  const canManage = Boolean(bootstrap?.permissions.includes('subscription.manage'));
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = useState('');
 
   const query = useQuery({
     queryKey: queryKeys.billing(companyId),
     queryFn: () => billingApi.snapshot(),
     enabled: Boolean(companyId),
+  });
+
+  const plansQuery = useQuery({
+    queryKey: queryKeys.publicPlans(),
+    queryFn: () => publicAccountsApi.plans(),
+    enabled: canManage,
   });
 
   const checkout = useMutation({
@@ -71,6 +80,17 @@ export function BillingPage() {
       queryClient.setQueryData(queryKeys.billing(companyId), data);
       await refreshBootstrap();
       setNotice('Suscripción cancelada. Mantiene acceso hasta el fin del período.');
+    },
+  });
+
+  const changePlan = useMutation({
+    mutationFn: (planId: string) => billingApi.changePlan(planId),
+    onSuccess: async (_result, planId) => {
+      setSelectedPlanId(planId);
+      setCheckoutUrl(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.billing(companyId) });
+      await refreshBootstrap();
+      setNotice('El plan de tu empresa fue actualizado.');
     },
   });
 
@@ -115,8 +135,13 @@ export function BillingPage() {
   }
 
   const data = query.data!;
-  const error = checkout.error ?? refresh.error ?? cancel.error;
-  const canManage = bootstrap.permissions.includes('subscription.manage');
+  const error = checkout.error ?? refresh.error ?? cancel.error ?? changePlan.error;
+  const plans = plansQuery.data?.results ?? [];
+  const selectedPlan = plans.find((plan) => plan.id === selectedPlanId)
+    ?? plans.find((plan) => plan.code === data.plan?.code);
+  const canChangePlan = Boolean(
+    canManage && selectedPlan && selectedPlan.code !== data.plan?.code,
+  );
 
   return (
     <main className="min-h-screen bg-surface px-4 py-10">
@@ -227,6 +252,74 @@ export function BillingPage() {
             <p className="mt-4 rounded-lg border border-warning bg-warning-soft px-4 py-3 text-sm text-warning">
               Mercado Pago pausó el cobro. Actualiza la tarjeta para evitar el bloqueo.
             </p>
+          ) : null}
+          {canManage ? (
+            <div className="mt-6 border-t border-line pt-5">
+              <h3 className="font-semibold text-ink">Cambiar plan</h3>
+              <p className="mt-1 text-sm text-muted">
+                El nuevo precio se aplicará a los próximos cobros. No se calcula prorrateo por el
+                período en curso.
+              </p>
+              {plansQuery.isLoading ? (
+                <p className="mt-3 text-sm text-muted">Cargando planes disponibles…</p>
+              ) : plansQuery.isError ? (
+                <ErrorBanner message={
+                  plansQuery.error instanceof ApiError
+                    ? plansQuery.error.message : 'No se pudieron cargar los planes.'
+                } />
+              ) : plans.length ? (
+                <>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    {plans.map((plan) => {
+                      const selected = selectedPlan?.id === plan.id;
+                      const current = data.plan?.code === plan.code;
+                      return (
+                        <button
+                          key={plan.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setSelectedPlanId(plan.id)}
+                          className={`rounded-lg border p-4 text-left transition ${
+                            selected
+                              ? 'border-brand bg-brand-soft'
+                              : 'border-line bg-surface hover:border-brand/50'
+                          }`}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-ink">{plan.name}</span>
+                            {current ? (
+                              <span className="text-xs font-medium text-brand">Plan actual</span>
+                            ) : null}
+                          </span>
+                          <span className="mt-1 block text-sm text-ink">
+                            {money(plan.price, plan.currency)} / {plan.billing_period === 'yearly' ? 'año' : 'mes'}
+                          </span>
+                          {plan.description ? (
+                            <span className="mt-2 block text-xs text-muted">{plan.description}</span>
+                          ) : null}
+                          <span className="mt-2 block text-xs text-muted">
+                            {featureSummary(plan)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {selectedPlan ? (
+                    <Button
+                      className="mt-4"
+                      onClick={() => changePlan.mutate(selectedPlan.id)}
+                      disabled={!canChangePlan || changePlan.isPending}
+                    >
+                      {changePlan.isPending
+                        ? 'Actualizando plan…'
+                        : `Cambiar a ${selectedPlan.name}`}
+                    </Button>
+                  ) : null}
+                </>
+              ) : (
+                <p className="mt-3 text-sm text-muted">No hay otros planes disponibles.</p>
+              )}
+            </div>
           ) : null}
           {!data.requires_payment_method && canManage && data.payment_method_status !== 'cancelled' ? (
             <Button

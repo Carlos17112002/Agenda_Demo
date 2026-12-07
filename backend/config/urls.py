@@ -17,7 +17,8 @@ from apps.identity.views import (
 )
 from apps.bookings.public import (
     PublicAvailabilityView, PublicBookingCancelView, PublicBookingCreateView,
-    PublicBookingDetailView, PublicBookingRescheduleView, PublicCompanyView,
+    PublicBookingDetailView, PublicBookingReceiptView, PublicBookingRescheduleView,
+    PublicCompanyView,
 )
 from apps.bookings.public_page import PublicBookingPageView
 from apps.billing.views import (
@@ -135,6 +136,10 @@ urlpatterns = [
     path("api/v1/public/<slug:slug>/availability/", PublicAvailabilityView.as_view(), name="public-availability"),
     path("api/v1/public/<slug:slug>/bookings/", PublicBookingCreateView.as_view(), name="public-booking-create"),
     path("api/v1/public/<slug:slug>/bookings/<str:code>/", PublicBookingDetailView.as_view(), name="public-booking-detail"),
+    path(
+        "api/v1/public/<slug:slug>/bookings/<str:code>/receipt/",
+        PublicBookingReceiptView.as_view(), name="public-booking-receipt",
+    ),
     path("api/v1/public/<slug:slug>/bookings/<str:code>/cancel/", PublicBookingCancelView.as_view(), name="public-booking-cancel"),
     path(
         "api/v1/public/<slug:slug>/bookings/<str:code>/reschedule/",
