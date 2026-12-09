@@ -8,7 +8,17 @@
   {% if branding.logo_url %}<link rel="icon" href="{{ branding.logo_url }}">{% endif %}
   <link rel="stylesheet" href="{% static 'public/booking.css' %}">
   <style>
-    :root { --brand:{{ branding.primary_color }}; --brand-dark:{{ branding.secondary_color }}; --on-brand:#FFFFFF; }
+    :root {
+      --brand:{{ branding.primary_color }};
+      --brand-dark:{{ branding.secondary_color }};
+      --dark-brand:{{ branding.dark_primary_color }};
+      --dark-brand-secondary:{{ branding.dark_secondary_color }};
+      --on-brand:#FFFFFF;
+    }
+    body[data-theme="dark"] {
+      --brand:var(--dark-brand);
+      --brand-dark:var(--dark-brand-secondary);
+    }
   </style>
 </head>
 <body data-theme="{{ branding.theme_mode }}">
@@ -36,6 +46,7 @@
         data-reschedule-base="{{ reschedule_base }}"
         data-initial-code="{{ initial_code }}"
         data-primary-color="{{ branding.primary_color }}"
+        data-primary-color-dark="{{ branding.dark_primary_color }}"
         data-web-base-url="{{ web_base_url }}">
     <noscript>
       <p class="alert">Activa JavaScript en tu navegador para reservar en línea.</p>

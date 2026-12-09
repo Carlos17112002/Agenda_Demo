@@ -33,7 +33,8 @@ class CompanySerializer(serializers.ModelSerializer):
         model = Company
         fields = [
             "id", "name", "display_name", "slug", "logo_url", "primary_color",
-            "secondary_color", "theme_mode", "booking_url", "legal_name",
+            "secondary_color", "dark_primary_color", "dark_secondary_color",
+            "theme_mode", "booking_url", "legal_name",
             "tax_identifier", "status", "created_at",
         ]
         read_only_fields = fields
@@ -59,6 +60,12 @@ class CompanyBrandingSerializer(serializers.ModelSerializer):
     secondary_color = serializers.CharField(
         max_length=7, required=False, validators=[validate_hex_color],
     )
+    dark_primary_color = serializers.CharField(
+        max_length=7, required=False, validators=[validate_hex_color],
+    )
+    dark_secondary_color = serializers.CharField(
+        max_length=7, required=False, validators=[validate_hex_color],
+    )
     slug = serializers.SlugField(
         max_length=100, required=False, validators=[validate_company_slug],
     )
@@ -66,7 +73,8 @@ class CompanyBrandingSerializer(serializers.ModelSerializer):
     class Meta:
         model = Company
         fields = [
-            "display_name", "primary_color", "secondary_color", "theme_mode", "slug",
+            "display_name", "primary_color", "secondary_color", "dark_primary_color",
+            "dark_secondary_color", "theme_mode", "slug",
         ]
 
     def validate_slug(self, slug):

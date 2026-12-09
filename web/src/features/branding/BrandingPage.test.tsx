@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -16,6 +16,8 @@ const branding: Branding = {
   logo_url: '/media/logo.png',
   primary_color: '#10B981',
   secondary_color: '#065F46',
+  dark_primary_color: '#34D399',
+  dark_secondary_color: '#6EE7B7',
   theme_mode: 'light',
   booking_url: '/b/estudio-aurora/',
   name: 'Estudio Aurora',
@@ -78,11 +80,44 @@ describe('BrandingPage', () => {
         slug: 'estudio-aurora',
         primary_color: '#10B981',
         secondary_color: '#065F46',
+        dark_primary_color: '#34D399',
+        dark_secondary_color: '#6EE7B7',
         theme_mode: 'dark',
       }),
     );
     expect(await screen.findByText('Marca actualizada.')).toBeInTheDocument();
     expect(refreshBootstrap).toHaveBeenCalled();
+  });
+
+  test('guarda colores oscuros sin cambiar la paleta clara', async () => {
+    let body: unknown;
+    server.use(
+      brandingHandler(),
+      http.patch('http://api.test/api/v1/company/branding/', async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({
+          ...branding,
+          dark_primary_color: '#112233',
+        });
+      }),
+    );
+    renderPage();
+
+    await screen.findByRole('heading', { name: 'Vista previa' });
+    await userEvent.click(screen.getByRole('button', { name: 'Editar colores oscuros' }));
+    fireEvent.change(screen.getByLabelText('Color primario oscuro'), {
+      target: { value: '#112233' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => {
+      expect(body).toMatchObject({
+        primary_color: '#10B981',
+        secondary_color: '#065F46',
+        dark_primary_color: '#112233',
+        dark_secondary_color: '#6EE7B7',
+      });
+    });
   });
 
   test('muestra el error del identificador ocupado', async () => {

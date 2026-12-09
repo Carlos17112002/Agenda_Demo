@@ -9,6 +9,8 @@ type Branding = {
   slug: string;
   primary_color: string;
   secondary_color: string;
+  dark_primary_color: string;
+  dark_secondary_color: string;
   theme_mode: 'light' | 'dark';
   booking_url: string;
 };
@@ -33,6 +35,8 @@ test.afterAll(async () => {
       slug: original.slug,
       primary_color: original.primary_color,
       secondary_color: original.secondary_color,
+      dark_primary_color: original.dark_primary_color,
+      dark_secondary_color: original.dark_secondary_color,
       theme_mode: original.theme_mode,
     },
   });

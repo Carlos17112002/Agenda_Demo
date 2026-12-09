@@ -30,6 +30,12 @@ const brandingSchema = z.object({
   secondary_color: z
     .string()
     .regex(/^#[0-9A-Fa-f]{6}$/, 'Usa un color hexadecimal con formato #RRGGBB.'),
+  dark_primary_color: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/, 'Usa un color hexadecimal con formato #RRGGBB.'),
+  dark_secondary_color: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/, 'Usa un color hexadecimal con formato #RRGGBB.'),
   theme_mode: z.enum(['light', 'dark']),
 });
 
@@ -44,6 +50,8 @@ function valuesFrom(branding: Branding): BrandingFormValues {
     slug: branding.slug,
     primary_color: branding.primary_color,
     secondary_color: branding.secondary_color,
+    dark_primary_color: branding.dark_primary_color,
+    dark_secondary_color: branding.dark_secondary_color,
     theme_mode: branding.theme_mode,
   };
 }
@@ -54,6 +62,7 @@ function BrandingForm({ branding }: { branding: Branding }) {
   const [saved, setSaved] = useState(false);
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoError, setLogoError] = useState('');
+  const [paletteMode, setPaletteMode] = useState(branding.theme_mode);
 
   const {
     register,
@@ -82,7 +91,10 @@ function BrandingForm({ branding }: { branding: Branding }) {
     onError: (error) => {
       setSaved(false);
       if (!(error instanceof ApiError) || !error.fields) return;
-      (['display_name', 'slug', 'primary_color', 'secondary_color'] as const).forEach((field) => {
+      ([
+        'display_name', 'slug', 'primary_color', 'secondary_color',
+        'dark_primary_color', 'dark_secondary_color',
+      ] as const).forEach((field) => {
         const messages = error.fields?.[field];
         if (messages) setError(field, { message: messages[0] });
       });
@@ -107,9 +119,13 @@ function BrandingForm({ branding }: { branding: Branding }) {
     save.mutate({ ...formValues, slug: formValues.slug.toLowerCase() });
   });
 
-  const previewForeground = readableForeground(values.primary_color);
-  const previewSurface = values.theme_mode === 'dark' ? '#0b1220' : '#f8fafc';
-  const previewText = values.theme_mode === 'dark' ? '#f8fafc' : '#0f172a';
+  const primaryField = paletteMode === 'dark' ? 'dark_primary_color' : 'primary_color';
+  const secondaryField = paletteMode === 'dark' ? 'dark_secondary_color' : 'secondary_color';
+  const primaryColor = values[primaryField];
+  const secondaryColor = values[secondaryField];
+  const previewForeground = readableForeground(primaryColor);
+  const previewSurface = paletteMode === 'dark' ? '#0b1220' : '#f8fafc';
+  const previewText = paletteMode === 'dark' ? '#f8fafc' : '#0f172a';
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -155,38 +171,58 @@ function BrandingForm({ branding }: { branding: Branding }) {
           </p>
         ) : null}
 
-        <FormRow>
-          <Field
-            label="Color primario"
-            htmlFor="branding-primary"
-            error={errors.primary_color?.message}
-          >
-            <div className="flex items-center gap-3">
-              <input
-                id="branding-primary"
-                type="color"
-                className="h-10 w-16 rounded-md border border-line bg-panel p-1"
-                {...register('primary_color')}
-              />
-              <span className="text-sm text-muted">{values.primary_color}</span>
-            </div>
-          </Field>
-          <Field
-            label="Color secundario"
-            htmlFor="branding-secondary"
-            error={errors.secondary_color?.message}
-          >
-            <div className="flex items-center gap-3">
-              <input
-                id="branding-secondary"
-                type="color"
-                className="h-10 w-16 rounded-md border border-line bg-panel p-1"
-                {...register('secondary_color')}
-              />
-              <span className="text-sm text-muted">{values.secondary_color}</span>
-            </div>
-          </Field>
-        </FormRow>
+        <fieldset className="space-y-3 rounded-lg border border-line p-4">
+          <legend className="px-1 text-sm font-medium text-ink">Colores por tema</legend>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Tema de colores">
+            {(['light', 'dark'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={paletteMode === mode}
+                onClick={() => setPaletteMode(mode)}
+                className={`rounded-md border px-3 py-2 text-sm font-medium ${
+                  paletteMode === mode
+                    ? 'border-brand bg-brand-soft text-ink'
+                    : 'border-line bg-panel text-muted hover:border-brand/50'
+                }`}
+              >
+                {mode === 'light' ? 'Editar colores claros' : 'Editar colores oscuros'}
+              </button>
+            ))}
+          </div>
+          <FormRow>
+            <Field
+              label={`Color primario ${paletteMode === 'light' ? 'claro' : 'oscuro'}`}
+              htmlFor="branding-primary"
+              error={errors[primaryField]?.message}
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  id="branding-primary"
+                  type="color"
+                  className="h-10 w-16 rounded-md border border-line bg-panel p-1"
+                  {...register(primaryField)}
+                />
+                <span className="text-sm text-muted">{primaryColor}</span>
+              </div>
+            </Field>
+            <Field
+              label={`Color secundario ${paletteMode === 'light' ? 'claro' : 'oscuro'}`}
+              htmlFor="branding-secondary"
+              error={errors[secondaryField]?.message}
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  id="branding-secondary"
+                  type="color"
+                  className="h-10 w-16 rounded-md border border-line bg-panel p-1"
+                  {...register(secondaryField)}
+                />
+                <span className="text-sm text-muted">{secondaryColor}</span>
+              </div>
+            </Field>
+          </FormRow>
+        </fieldset>
 
         <Field label="Tema" htmlFor="branding-theme" error={errors.theme_mode?.message}>
           <Select id="branding-theme" {...register('theme_mode')}>
@@ -290,7 +326,7 @@ function BrandingForm({ branding }: { branding: Branding }) {
         >
           <div
             className="rounded-lg p-4"
-            style={{ backgroundColor: values.primary_color, color: previewForeground }}
+            style={{ backgroundColor: primaryColor, color: previewForeground }}
           >
             <p className="text-xs uppercase tracking-wide opacity-80">Página pública</p>
             <p className="mt-1 text-lg font-semibold">{values.display_name || branding.name}</p>
@@ -298,8 +334,8 @@ function BrandingForm({ branding }: { branding: Branding }) {
             <span
               className="mt-4 inline-flex rounded-md px-3 py-2 text-xs font-semibold"
               style={{
-                backgroundColor: values.secondary_color,
-                color: readableForeground(values.secondary_color),
+                backgroundColor: secondaryColor,
+                color: readableForeground(secondaryColor),
               }}
             >
               Reservar ahora

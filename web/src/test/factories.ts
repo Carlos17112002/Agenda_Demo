@@ -25,6 +25,8 @@ export function makeCompany(overrides: Partial<CompanySummary> = {}): CompanySum
     logo_url: '',
     primary_color: '#10B981',
     secondary_color: '#065F46',
+    dark_primary_color: '#34D399',
+    dark_secondary_color: '#6EE7B7',
     theme_mode: 'light',
     booking_url: '/b/estudio-aurora/',
     status: 'active',

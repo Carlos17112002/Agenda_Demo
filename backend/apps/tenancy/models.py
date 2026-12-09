@@ -27,6 +27,12 @@ class Company(models.Model):
     secondary_color = models.CharField(
         max_length=7, default="#8B0000", validators=[validate_hex_color],
     )
+    dark_primary_color = models.CharField(
+        max_length=7, default="#E50914", validators=[validate_hex_color],
+    )
+    dark_secondary_color = models.CharField(
+        max_length=7, default="#8B0000", validators=[validate_hex_color],
+    )
     theme_mode = models.CharField(
         max_length=8, choices=ThemeMode.choices, default=ThemeMode.LIGHT,
         help_text="Fondo claro u oscuro de la app y la página pública de reservas.",

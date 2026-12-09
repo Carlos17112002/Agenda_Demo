@@ -11,7 +11,7 @@ import {
 import { localSessionStore, type SessionStore } from '../auth/sessionStore';
 import { ConsentProvider } from '../consent/ConsentProvider';
 import { applyBrandTheme } from '../lib/colors';
-import { ThemeProvider } from '../theme/ThemeProvider';
+import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
 import { createQueryClient } from './queryClient';
 import { router } from './router';
 
@@ -26,9 +26,10 @@ function ThemeHost({ children }: { children: ReactNode }) {
 
 function BrandThemeSync() {
   const { company } = useAuth();
+  const { mode } = useTheme();
   useEffect(() => {
-    if (company) applyBrandTheme(company);
-  }, [company]);
+    if (company) applyBrandTheme(company, mode);
+  }, [company, mode]);
   return null;
 }
 

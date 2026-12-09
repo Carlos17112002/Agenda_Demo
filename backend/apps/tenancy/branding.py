@@ -28,6 +28,8 @@ def branding_payload(company, request=None):
         "logo_url": logo_url,
         "primary_color": safe_hex_color(company.primary_color, DEFAULT_PRIMARY),
         "secondary_color": safe_hex_color(company.secondary_color, DEFAULT_SECONDARY),
+        "dark_primary_color": safe_hex_color(company.dark_primary_color, DEFAULT_PRIMARY),
+        "dark_secondary_color": safe_hex_color(company.dark_secondary_color, DEFAULT_SECONDARY),
         "theme_mode": company.theme_mode,
         "booking_url": booking_url(company),
     }

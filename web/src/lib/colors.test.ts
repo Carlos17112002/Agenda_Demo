@@ -25,4 +25,16 @@ describe('colors', () => {
     expect(style.getPropertyValue('--brand-secondary')).toBe('#065f46');
     expect(style.getPropertyValue('--brand-fg')).toBe('#0f172a');
   });
+
+  test('aplica la paleta oscura cuando el tema es oscuro', () => {
+    applyBrandTheme({
+      primary_color: '#10b981',
+      secondary_color: '#065f46',
+      dark_primary_color: '#34d399',
+      dark_secondary_color: '#6ee7b7',
+    }, 'dark');
+    const style = document.documentElement.style;
+    expect(style.getPropertyValue('--brand-primary')).toBe('#34d399');
+    expect(style.getPropertyValue('--brand-secondary')).toBe('#6ee7b7');
+  });
 });

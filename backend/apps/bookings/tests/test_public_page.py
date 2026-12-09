@@ -11,6 +11,8 @@ class PublicBookingPageTests(BookingScenarioMixin, TestCase):
         self.company.display_name = "Estudio Aurora"
         self.company.primary_color = "#00A896"
         self.company.secondary_color = "#028090"
+        self.company.dark_primary_color = "#263238"
+        self.company.dark_secondary_color = "#455A64"
         self.company.save()
         self.path = f"/b/{self.company.slug}/"
 
@@ -21,6 +23,8 @@ class PublicBookingPageTests(BookingScenarioMixin, TestCase):
         self.assertEqual(response["Content-Type"].split(";")[0], "text/html")
         self.assertContains(response, "Estudio Aurora")
         self.assertContains(response, "--brand:#00A896")
+        self.assertContains(response, "--dark-brand:#263238")
+        self.assertContains(response, "--dark-brand-secondary:#455A64")
         self.assertContains(response, 'data-theme="light"')
         self.assertContains(response, f'data-company-url="/api/v1/public/{self.company.slug}/"')
         self.assertContains(response, f'data-bookings-url="/api/v1/public/{self.company.slug}/bookings/"')
@@ -93,6 +97,7 @@ class PublicBookingPageTests(BookingScenarioMixin, TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'data-theme="dark"')
+        self.assertContains(response, "--brand:var(--dark-brand)")
 
     def test_booking_page_includes_legal_links_and_web_base(self):
         response = self.client.get(self.path)

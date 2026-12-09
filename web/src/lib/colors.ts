@@ -1,3 +1,5 @@
+import type { ThemeMode } from '../api/types';
+
 export type Rgb = { r: number; g: number; b: number };
 
 export function normalizeHex(value: string): string | null {
@@ -38,9 +40,23 @@ export function readableForeground(background: string): '#ffffff' | '#0f172a' {
     : '#0f172a';
 }
 
-export function applyBrandTheme(branding: { primary_color: string; secondary_color: string }): void {
-  const primary = normalizeHex(branding.primary_color) ?? '#e50914';
-  const secondary = normalizeHex(branding.secondary_color) ?? '#8b0000';
+export function applyBrandTheme(
+  branding: {
+    primary_color: string;
+    secondary_color: string;
+    dark_primary_color?: string;
+    dark_secondary_color?: string;
+  },
+  mode: ThemeMode = 'light',
+): void {
+  const primary = normalizeHex(
+    mode === 'dark' ? branding.dark_primary_color ?? branding.primary_color : branding.primary_color,
+  ) ?? '#e50914';
+  const secondary = normalizeHex(
+    mode === 'dark'
+      ? branding.dark_secondary_color ?? branding.secondary_color
+      : branding.secondary_color,
+  ) ?? '#8b0000';
   const root = document.documentElement;
   root.style.setProperty('--brand-primary', primary);
   root.style.setProperty('--brand-secondary', secondary);

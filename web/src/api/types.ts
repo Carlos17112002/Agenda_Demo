@@ -21,6 +21,8 @@ export type CompanySummary = {
   logo_url: string;
   primary_color: string;
   secondary_color: string;
+  dark_primary_color: string;
+  dark_secondary_color: string;
   theme_mode: ThemeMode;
   booking_url: string;
   status: string;

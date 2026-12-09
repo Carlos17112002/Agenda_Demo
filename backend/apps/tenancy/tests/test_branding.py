@@ -47,6 +47,8 @@ class CompanyBrandingTests(TestCase):
         self.assertEqual(response.data["display_name"], "Salón Central")
         self.assertEqual(response.data["primary_color"], "#E50914")
         self.assertEqual(response.data["secondary_color"], "#8B0000")
+        self.assertEqual(response.data["dark_primary_color"], "#E50914")
+        self.assertEqual(response.data["dark_secondary_color"], "#8B0000")
         self.assertEqual(response.data["theme_mode"], "light")
         self.assertEqual(response.data["logo_url"], "")
         self.assertTrue(response.data["booking_url"].endswith("/b/salon-central/"))
@@ -57,6 +59,8 @@ class CompanyBrandingTests(TestCase):
             "display_name": "Salón Aurora",
             "primary_color": "#00A896",
             "secondary_color": "#028090",
+            "dark_primary_color": "#263238",
+            "dark_secondary_color": "#455A64",
             "theme_mode": "dark",
             "slug": "salon-aurora",
         }, format="json")
@@ -65,6 +69,8 @@ class CompanyBrandingTests(TestCase):
         self.company.refresh_from_db()
         self.assertEqual(self.company.display_name, "Salón Aurora")
         self.assertEqual(self.company.primary_color, "#00A896")
+        self.assertEqual(self.company.dark_primary_color, "#263238")
+        self.assertEqual(self.company.dark_secondary_color, "#455A64")
         self.assertEqual(self.company.theme_mode, "dark")
         self.assertEqual(response.data["theme_mode"], "dark")
         self.assertEqual(self.company.slug, "salon-aurora")
@@ -147,13 +153,17 @@ class CompanyBrandingTests(TestCase):
     def test_branding_propagates_to_company_lists_bootstrap_and_public_portal(self):
         self.company.display_name = "Salón Aurora"
         self.company.primary_color = "#00A896"
+        self.company.dark_primary_color = "#263238"
         self.company.theme_mode = "dark"
-        self.company.save(update_fields=["display_name", "primary_color", "theme_mode", "updated_at"])
+        self.company.save(update_fields=[
+            "display_name", "primary_color", "dark_primary_color", "theme_mode", "updated_at",
+        ])
 
         mine = self.client.get("/api/v1/companies/mine/")
         self.assertEqual(mine.status_code, 200, mine.data)
         self.assertEqual(mine.data[0]["display_name"], "Salón Aurora")
         self.assertEqual(mine.data[0]["primary_color"], "#00A896")
+        self.assertEqual(mine.data[0]["dark_primary_color"], "#263238")
         self.assertEqual(mine.data[0]["theme_mode"], "dark")
         self.assertIn("/b/salon-central/", mine.data[0]["booking_url"])
 
@@ -161,6 +171,7 @@ class CompanyBrandingTests(TestCase):
         self.assertEqual(bootstrap.status_code, 200, bootstrap.data)
         self.assertEqual(bootstrap.data["company"]["display_name"], "Salón Aurora")
         self.assertEqual(bootstrap.data["company"]["primary_color"], "#00A896")
+        self.assertEqual(bootstrap.data["company"]["dark_primary_color"], "#263238")
         self.assertEqual(bootstrap.data["company"]["theme_mode"], "dark")
         self.assertEqual(bootstrap.data["companies"][0]["display_name"], "Salón Aurora")
 
@@ -168,6 +179,7 @@ class CompanyBrandingTests(TestCase):
         self.assertEqual(public.status_code, 200, public.data)
         self.assertEqual(public.data["branding"]["display_name"], "Salón Aurora")
         self.assertEqual(public.data["branding"]["primary_color"], "#00A896")
+        self.assertEqual(public.data["branding"]["dark_primary_color"], "#263238")
         self.assertEqual(public.data["branding"]["theme_mode"], "dark")
         self.assertIn("/b/salon-central/", public.data["branding"]["booking_url"])
 

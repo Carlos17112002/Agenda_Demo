@@ -168,7 +168,11 @@
 
   document.documentElement.style.setProperty(
     '--on-brand',
-    readableOn(root.dataset.primaryColor),
+    readableOn(
+      document.body.dataset.theme === 'dark'
+        ? root.dataset.primaryColorDark
+        : root.dataset.primaryColor,
+    ),
   );
 
   function currentBranch() {
