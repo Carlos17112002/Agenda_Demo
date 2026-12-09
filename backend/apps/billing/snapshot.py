@@ -3,10 +3,12 @@ from apps.workforce.models import WorkerProfile
 
 from .addons import billing_addon_snapshot, recurring_subscription_total
 from .gating import (
+    current_payment_method,
     current_subscription,
     latest_payment_method,
     requires_payment_method,
 )
+from .models import BillingPaymentMethod
 
 
 def _iso(value):
@@ -15,7 +17,10 @@ def _iso(value):
 
 def billing_snapshot(company):
     subscription = current_subscription(company)
-    method = latest_payment_method(company)
+    method = current_payment_method(company) or latest_payment_method(company)
+    has_pending_method = company.billing_payment_methods.filter(
+        status=BillingPaymentMethod.Status.PENDING,
+    ).exists()
     plan = subscription.plan if subscription else None
     trial_active = bool(
         subscription and subscription.status == subscription.Status.TRIALING
@@ -77,7 +82,9 @@ def billing_snapshot(company):
         "trial_ends_at": _iso(subscription.trial_ends_at) if subscription else None,
         "next_charge_at": _iso(next_charge),
         "card_last4": (method.card_last4 or None) if method else None,
+        "card_brand": (method.card_brand or None) if method else None,
         "payment_method_status": method.status if method else None,
+        "pending_payment_method": has_pending_method,
         "days_remaining": subscription.days_remaining() if subscription else None,
         "addons": addon_data["addons"],
         "pending_addon_checkouts": addon_data["pending_checkouts"],

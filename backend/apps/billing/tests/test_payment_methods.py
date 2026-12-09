@@ -1,14 +1,20 @@
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.billing.gateway import (
-    fake_add_payment, fake_authorize, get_gateway, reset_fake_state,
+    fake_add_payment, fake_authorize, fake_preapproval_amount, get_gateway,
+    reset_fake_state,
 )
-from apps.billing.models import BillingPaymentMethod, Invoice, Payment, Subscription
+from apps.billing.gateway.base import GatewayError
+from apps.billing.models import (
+    BillingAddon, BillingPaymentMethod, Invoice, Payment, Subscription,
+    SubscriptionAddon,
+)
 from apps.billing.payment_methods import (
     cancel_payment_method, reconcile_method, refresh_payment_method, start_checkout,
 )
@@ -49,6 +55,93 @@ class PaymentMethodServiceTests(BillingScenarioMixin, TestCase):
         self.assertFalse(self.client.get("/api/v1/customers/").status_code == 402)
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("tarjeta", mail.outbox[0].subject.lower())
+
+    def test_replacement_keeps_old_card_until_new_card_is_authorized(self):
+        SubscriptionAddon.objects.create(
+            company=self.company,
+            subscription=self.subscription,
+            addon=BillingAddon.objects.get(code=BillingAddon.Code.BRANCHES),
+            quantity=1,
+            unit_monthly_price=Decimal("19990"),
+        )
+        start_checkout(self.company, actor=self.owner)
+        old_method = BillingPaymentMethod.objects.get(company=self.company)
+        fake_authorize(old_method.provider_reference)
+        refresh_payment_method(self.company)
+        old_method.refresh_from_db()
+
+        start_checkout(self.company, actor=self.owner)
+        new_method = BillingPaymentMethod.objects.exclude(pk=old_method.pk).get(
+            company=self.company,
+        )
+        self.assertEqual(old_method.status, BillingPaymentMethod.Status.AUTHORIZED)
+        self.assertEqual(new_method.status, BillingPaymentMethod.Status.PENDING)
+        from apps.billing.snapshot import billing_snapshot
+
+        snapshot = billing_snapshot(self.company)
+        self.assertEqual(snapshot["payment_method_status"], "authorized")
+        self.assertEqual(snapshot["card_last4"], "4242")
+        self.assertTrue(snapshot["pending_payment_method"])
+        self.assertEqual(
+            get_gateway().get_preapproval(old_method.provider_reference).status,
+            "authorized",
+        )
+
+        fake_authorize(new_method.provider_reference, card_last4="1234")
+        refresh_payment_method(self.company)
+
+        old_method.refresh_from_db()
+        new_method.refresh_from_db()
+        self.assertEqual(old_method.status, BillingPaymentMethod.Status.CANCELLED)
+        self.assertEqual(old_method.raw, {})
+        self.assertEqual(new_method.status, BillingPaymentMethod.Status.AUTHORIZED)
+        self.assertEqual(new_method.card_last4, "1234")
+        self.assertEqual(new_method.raw, {})
+        self.assertEqual(
+            get_gateway().get_preapproval(old_method.provider_reference).status,
+            "cancelled",
+        )
+        self.assertEqual(
+            fake_preapproval_amount(new_method.provider_reference),
+            Decimal("39980"),
+        )
+        snapshot = billing_snapshot(self.company)
+        self.assertEqual(snapshot["card_last4"], "1234")
+        self.assertFalse(snapshot["pending_payment_method"])
+
+    def test_failed_card_replacement_keeps_current_method_authorized(self):
+        start_checkout(self.company, actor=self.owner)
+        old_method = BillingPaymentMethod.objects.get(company=self.company)
+        fake_authorize(old_method.provider_reference)
+        refresh_payment_method(self.company)
+        start_checkout(self.company, actor=self.owner)
+        new_method = BillingPaymentMethod.objects.exclude(pk=old_method.pk).get(
+            company=self.company,
+        )
+        fake_authorize(new_method.provider_reference, card_last4="1234")
+        gateway = get_gateway()
+        cancel_preapproval = gateway.cancel_preapproval
+
+        def fail_cancelling_current_method(reference):
+            if reference == old_method.provider_reference:
+                raise GatewayError("Mercado Pago no respondió.")
+            cancel_preapproval(reference)
+
+        with patch("apps.billing.payment_methods.get_gateway", return_value=gateway):
+            with patch.object(
+                gateway, "cancel_preapproval", side_effect=fail_cancelling_current_method,
+            ):
+                with self.assertRaises(GatewayError):
+                    refresh_payment_method(self.company)
+
+        old_method.refresh_from_db()
+        new_method.refresh_from_db()
+        self.assertEqual(old_method.status, BillingPaymentMethod.Status.AUTHORIZED)
+        self.assertEqual(new_method.status, BillingPaymentMethod.Status.PENDING)
+        self.assertEqual(
+            get_gateway().get_preapproval(new_method.provider_reference).status,
+            "cancelled",
+        )
 
     def test_reconcile_records_approved_payment_once(self):
         start_checkout(self.company, actor=self.owner)
@@ -95,6 +188,27 @@ class PaymentMethodServiceTests(BillingScenarioMixin, TestCase):
         self.subscription.refresh_from_db()
         self.assertTrue(self.subscription.cancel_at_period_end)
         self.assertFalse(self.subscription.ended_at)
+
+    def test_cancelling_subscription_also_cancels_pending_card_replacement(self):
+        start_checkout(self.company, actor=self.owner)
+        old_method = BillingPaymentMethod.objects.get(company=self.company)
+        fake_authorize(old_method.provider_reference)
+        refresh_payment_method(self.company)
+        start_checkout(self.company, actor=self.owner)
+        pending_method = BillingPaymentMethod.objects.exclude(pk=old_method.pk).get(
+            company=self.company,
+        )
+
+        cancel_payment_method(self.company, actor=self.owner)
+
+        old_method.refresh_from_db()
+        pending_method.refresh_from_db()
+        self.assertEqual(old_method.status, BillingPaymentMethod.Status.CANCELLED)
+        self.assertEqual(pending_method.status, BillingPaymentMethod.Status.CANCELLED)
+        self.assertEqual(
+            get_gateway().get_preapproval(pending_method.provider_reference).status,
+            "cancelled",
+        )
 
     def test_checkout_recovers_company_without_open_subscription(self):
         self.subscription.ended_at = timezone.now()

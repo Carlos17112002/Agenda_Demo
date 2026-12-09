@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.services import record_event
@@ -35,7 +36,21 @@ def _owner_email(company):
     return membership.user.email if membership else ""
 
 
+def _cancel_pending_checkouts(company, gateway):
+    pending_methods = BillingPaymentMethod.objects.filter(
+        company=company,
+        status=BillingPaymentMethod.Status.PENDING,
+    )
+    for method in pending_methods:
+        gateway.cancel_preapproval(method.provider_reference)
+        method.status = BillingPaymentMethod.Status.CANCELLED
+        method.raw = {}
+        method.save(update_fields=["status", "raw", "updated_at"])
+
+
 def start_checkout(company, *, actor=None):
+    from .addons import recurring_subscription_total
+
     subscription = open_subscription(company)
     if subscription is None:
         last = (Subscription.objects.filter(company=company).select_related("plan")
@@ -46,36 +61,25 @@ def start_checkout(company, *, actor=None):
             company, last.plan, trial_days=0, actor=actor,
         )
     gateway = get_gateway()
-    # Una sola preaprobación vigente por empresa: si el cliente vuelve a iniciar el
-    # registro (p. ej. para cambiar la tarjeta), anulamos el intento anterior en la
-    # pasarela antes de crear el nuevo y evitar el 500 por la restricción única.
-    for existing in BillingPaymentMethod.objects.filter(
-        company=company,
-        status__in=[
-            BillingPaymentMethod.Status.PENDING,
-            BillingPaymentMethod.Status.AUTHORIZED,
-            BillingPaymentMethod.Status.PAUSED,
-        ],
-    ):
-        try:
-            gateway.cancel_preapproval(existing.provider_reference)
-        except GatewayError:
-            pass
-        existing.status = BillingPaymentMethod.Status.CANCELLED
-        existing.save(update_fields=["status", "updated_at"])
+    current_method = current_payment_method(company)
+    _cancel_pending_checkouts(company, gateway)
     now = timezone.now()
     trial_active = (
         subscription.status == Subscription.Status.TRIALING
         and subscription.trial_ends_at
         and subscription.trial_ends_at > now
     )
-    start_at = subscription.trial_ends_at if trial_active else now + timedelta(minutes=5)
+    if current_method and current_method.next_payment_at:
+        start_at = max(current_method.next_payment_at, now + timedelta(minutes=5))
+    else:
+        start_at = subscription.trial_ends_at if trial_active else now + timedelta(minutes=5)
     session = gateway.create_preapproval(
         company=company,
         plan=subscription.plan,
         start_at=start_at,
         back_url=_back_url(),
         payer_email=_owner_email(company),
+        transaction_amount=recurring_subscription_total(subscription),
     )
     method = BillingPaymentMethod.objects.create(
         company=company,
@@ -111,19 +115,51 @@ def _activate_after_authorization(company):
     return subscription
 
 
-def _apply_remote_status(method, remote):
-    previous = method.status
-    method.status = REMOTE_STATUS.get(remote.status, method.status)
+def _save_remote_status(method, remote, next_status):
+    method.status = next_status
     method.next_payment_at = remote.next_payment_at or method.next_payment_at
     method.payer_email = remote.payer_email or method.payer_email
     method.card_brand = remote.card_brand or method.card_brand
     method.card_last4 = remote.card_last4 or method.card_last4
     method.last_synced_at = timezone.now()
-    method.raw = remote.raw
+    method.raw = {}
     method.save(update_fields=[
         "status", "next_payment_at", "payer_email", "card_brand", "card_last4",
         "last_synced_at", "raw", "updated_at",
     ])
+
+
+def _apply_remote_status(method, remote):
+    previous = method.status
+    next_status = REMOTE_STATUS.get(remote.status, method.status)
+    if next_status == BillingPaymentMethod.Status.AUTHORIZED and previous != next_status:
+        with transaction.atomic():
+            gateway = get_gateway()
+            replaced_methods = BillingPaymentMethod.objects.select_for_update().filter(
+                company=method.company,
+                status__in=[
+                    BillingPaymentMethod.Status.AUTHORIZED,
+                    BillingPaymentMethod.Status.PAUSED,
+                ],
+            ).exclude(pk=method.pk)
+            for existing in replaced_methods:
+                try:
+                    gateway.cancel_preapproval(existing.provider_reference)
+                except GatewayError as replacement_error:
+                    try:
+                        gateway.cancel_preapproval(method.provider_reference)
+                    except GatewayError as cleanup_error:
+                        raise GatewayError(
+                            "No se pudo confirmar la cancelación de la tarjeta anterior "
+                            "ni de la nueva. Contacta soporte antes del próximo cobro."
+                        ) from cleanup_error
+                    raise replacement_error
+                existing.status = BillingPaymentMethod.Status.CANCELLED
+                existing.raw = {}
+                existing.save(update_fields=["status", "raw", "updated_at"])
+            _save_remote_status(method, remote, next_status)
+    else:
+        _save_remote_status(method, remote, next_status)
     if (method.status == BillingPaymentMethod.Status.AUTHORIZED
             and previous != BillingPaymentMethod.Status.AUTHORIZED):
         _activate_after_authorization(method.company)
@@ -246,13 +282,16 @@ def maybe_reconcile(company, min_age_minutes=None):
 
 
 def cancel_payment_method(company, *, actor=None):
+    gateway = get_gateway()
+    _cancel_pending_checkouts(company, gateway)
     method = current_payment_method(company)
     if method is None:
         return None
-    get_gateway().cancel_preapproval(method.provider_reference)
+    gateway.cancel_preapproval(method.provider_reference)
     method.status = BillingPaymentMethod.Status.CANCELLED
     method.last_synced_at = timezone.now()
-    method.save(update_fields=["status", "last_synced_at", "updated_at"])
+    method.raw = {}
+    method.save(update_fields=["status", "raw", "last_synced_at", "updated_at"])
     subscription = current_subscription(company)
     if subscription is not None:
         cancel_subscription(subscription, immediate=False, actor=actor)

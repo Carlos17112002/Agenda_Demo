@@ -67,10 +67,11 @@ class MercadoPagoGateway(BillingGateway):
             raise GatewayError("No se pudo contactar a Mercado Pago.") from exc
 
     def create_preapproval(self, *, company, plan, start_at, back_url,
-                           payer_email=""):
+                           payer_email="", transaction_amount=None):
         frequency_type = "months"
         frequency = 12 if plan.billing_period == "yearly" else 1
-        amount = int(plan.price) if plan.currency == "CLP" else float(plan.price)
+        amount = transaction_amount if transaction_amount is not None else plan.price
+        amount = int(amount) if plan.currency == "CLP" else float(amount)
         payload = {
             "reason": f"AGENDA · {plan.name}",
             "external_reference": str(company.id),

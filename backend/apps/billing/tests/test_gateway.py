@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import time
 from datetime import timedelta
+from decimal import Decimal
 
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
@@ -84,6 +85,21 @@ class MercadoPagoGatewayTests(TestCase):
         self.assertEqual(payload["auto_recurring"]["frequency"], 1)
         self.assertEqual(payload["auto_recurring"]["frequency_type"], "months")
         self.assertEqual(payload["external_reference"], str(self.company.id))
+
+    def test_create_preapproval_accepts_recurring_total_for_replacement(self):
+        response = {
+            "id": "mp-replacement",
+            "init_point": "https://mp/init",
+            "sandbox_init_point": "https://mp/sandbox",
+        }
+        with patch.object(self.gateway, "_request", return_value=response) as request_mock:
+            self.gateway.create_preapproval(
+                company=self.company, plan=self.plan,
+                start_at=timezone.now(), back_url="http://panel.test/facturacion?retorno=1",
+                transaction_amount=Decimal("34980"),
+            )
+        payload = request_mock.call_args.kwargs["payload"]
+        self.assertEqual(payload["auto_recurring"]["transaction_amount"], 34980)
 
     def test_get_preapproval_maps_status_and_card(self):
         response = {

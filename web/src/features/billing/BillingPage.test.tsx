@@ -51,7 +51,9 @@ const required: BillingSnapshot = {
   trial_ends_at: '2026-12-11T12:00:00Z',
   next_charge_at: '2026-12-11T12:00:00Z',
   card_last4: null,
+  card_brand: null,
   payment_method_status: null,
+  pending_payment_method: false,
   days_remaining: 14,
   recurring_total: '19990.00',
   addons: [],
@@ -94,7 +96,7 @@ describe('BillingPage', () => {
   test('muestra tarjeta y próximo cobro cuando está activo', async () => {
     const active: BillingSnapshot = {
       ...required, requires_payment_method: false, subscription_status: 'active',
-      card_last4: '4242', payment_method_status: 'authorized',
+      card_last4: '4242', card_brand: 'visa', payment_method_status: 'authorized',
     };
     server.use(
       http.get('http://api.test/api/v1/billing/payment-method/', () => HttpResponse.json(active)),
@@ -102,8 +104,31 @@ describe('BillingPage', () => {
       http.get('http://api.test/api/v1/subscription/invoices/', () => HttpResponse.json(invoices)),
     );
     renderPage(active);
-    expect(await screen.findByText(/Tarjeta terminada en 4242/i)).toBeInTheDocument();
+    expect(await screen.findByText(/visa · Tarjeta terminada en 4242/i)).toBeInTheDocument();
     expect(screen.getByText(/11 de diciembre de 2026/i)).toBeInTheDocument();
+  });
+
+  test('permite actualizar la tarjeta sin exponer los datos en AGENDA', async () => {
+    const active: BillingSnapshot = {
+      ...required, requires_payment_method: false, subscription_status: 'active',
+      card_last4: '4242', card_brand: 'visa', payment_method_status: 'authorized',
+    };
+    server.use(
+      http.get('http://api.test/api/v1/billing/payment-method/', () => HttpResponse.json(active)),
+      http.get('http://api.test/api/v1/plans/', () => HttpResponse.json(plans)),
+      http.get('http://api.test/api/v1/subscription/invoices/', () => HttpResponse.json(invoices)),
+      http.post('http://api.test/api/v1/billing/payment-method/checkout/', () =>
+        HttpResponse.json({ checkout_url: 'https://mp/replace/1', reference: 'replace-1' }, { status: 201 }),
+      ),
+    );
+    renderPage(active);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Actualizar tarjeta' }));
+
+    expect(await screen.findByRole('link', { name: 'Continuar en Mercado Pago' }))
+      .toHaveAttribute('href', 'https://mp/replace/1');
+    expect(screen.getByText(/no recibe ni almacena el número completo ni el CVV/i))
+      .toBeInTheDocument();
   });
 
   test('permite cambiar al plan elegido desde facturación', async () => {

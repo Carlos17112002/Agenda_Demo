@@ -91,7 +91,9 @@ export type BillingSnapshot = {
   trial_ends_at: ISODateTime | null;
   next_charge_at: ISODateTime | null;
   card_last4: string | null;
+  card_brand: string | null;
   payment_method_status: string | null;
+  pending_payment_method: boolean;
   days_remaining: number | null;
   recurring_total: string | null;
   addons: BillingAddonsResponse['addons'];

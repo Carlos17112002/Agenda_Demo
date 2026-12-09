@@ -82,9 +82,10 @@ export function BillingPage() {
 
   const checkout = useMutation({
     mutationFn: () => billingApi.checkout(),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       setCheckoutUrl(data.checkout_url);
-      setNotice('Abre Mercado Pago y registra tu tarjeta.');
+      setNotice('Mercado Pago te pedirá los datos de forma segura. AGENDA no recibe el número completo ni el CVV.');
+      await queryClient.invalidateQueries({ queryKey: queryKeys.billing(companyId) });
     },
   });
 
@@ -93,9 +94,11 @@ export function BillingPage() {
     onSuccess: async (data) => {
       queryClient.setQueryData(queryKeys.billing(companyId), data);
       await refreshBootstrap();
-      if (!data.requires_payment_method) {
+      if (data.pending_payment_method) {
+        setNotice('Mercado Pago aún confirma la tarjeta nueva. La tarjeta actual sigue activa.');
+      } else if (!data.requires_payment_method) {
         setConfirming(false);
-        setNotice('Método de pago registrado. Ya puedes usar el panel.');
+        setNotice('Método de pago actualizado correctamente.');
       }
     },
   });
@@ -141,7 +144,6 @@ export function BillingPage() {
   });
 
   useEffect(() => {
-    if (!bootstrap?.billing?.requires_payment_method) return;
     const returned = new URLSearchParams(window.location.search).get('retorno');
     if (!returned) return;
     setConfirming(true);
@@ -290,6 +292,9 @@ export function BillingPage() {
             <p className="mt-2 text-xs text-muted">
               La página pública de reservas sigue funcionando mientras regularizas el cobro.
             </p>
+            <p className="mt-2 text-xs text-muted">
+              El pago se registra en Mercado Pago. AGENDA no recibe el número completo ni el CVV.
+            </p>
             {checkoutUrl ? (
               <a
                 className="mt-4 inline-block rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white"
@@ -353,7 +358,9 @@ export function BillingPage() {
             <div>
               <dt className="text-xs uppercase text-muted">Método de pago</dt>
               <dd className="text-sm font-medium text-ink">
-                {data.card_last4 ? `Tarjeta terminada en ${data.card_last4}` : 'Sin tarjeta'}
+                {data.card_last4
+                  ? `${data.card_brand ? `${data.card_brand} · ` : ''}Tarjeta terminada en ${data.card_last4}`
+                  : 'Sin tarjeta'}
               </dd>
             </div>
           </dl>
@@ -362,6 +369,50 @@ export function BillingPage() {
               Mercado Pago pausó el cobro. Actualiza la tarjeta para evitar el bloqueo.
             </p>
           ) : null}
+          {data.pending_payment_method ? (
+            <p className="mt-4 rounded-lg border border-line bg-surface px-4 py-3 text-sm text-muted">
+              Estamos verificando la nueva tarjeta. La tarjeta actual seguirá activa hasta que Mercado Pago la autorice.
+            </p>
+          ) : null}
+          {canManage && !data.requires_payment_method
+            && ['authorized', 'paused'].includes(data.payment_method_status ?? '') ? (
+              <div className="mt-5 rounded-lg border border-line bg-surface p-4">
+                <h3 className="font-semibold text-ink">Método de pago</h3>
+                <p className="mt-1 text-sm text-muted">
+                  Puedes cambiar la tarjeta cuando lo necesites. La actual no se reemplaza hasta que Mercado Pago autorice la nueva.
+                </p>
+                {checkoutUrl ? (
+                  <a
+                    className="mt-3 inline-block rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white"
+                    href={checkoutUrl}
+                  >
+                    Continuar en Mercado Pago
+                  </a>
+                ) : (
+                  <Button
+                    className="mt-3"
+                    variant="secondary"
+                    onClick={() => checkout.mutate()}
+                    disabled={checkout.isPending}
+                  >
+                    Actualizar tarjeta
+                  </Button>
+                )}
+                {data.pending_payment_method ? (
+                  <Button
+                    className="ml-2 mt-3"
+                    variant="secondary"
+                    onClick={() => { setConfirming(true); refresh.mutate(); }}
+                    disabled={refresh.isPending}
+                  >
+                    Verificar cambio
+                  </Button>
+                ) : null}
+                <p className="mt-2 text-xs text-muted">
+                  El formulario se completa en Mercado Pago. AGENDA no recibe ni almacena el número completo ni el CVV; solo muestra la marca y los últimos cuatro dígitos.
+                </p>
+              </div>
+            ) : null}
           {canManage ? (
             <div className="mt-6 border-t border-line pt-5">
               <h3 className="font-semibold text-ink">Cambiar plan</h3>

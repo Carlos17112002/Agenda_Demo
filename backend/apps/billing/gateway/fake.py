@@ -23,7 +23,7 @@ def reset_fake_state():
 
 class FakeGateway(BillingGateway):
     def create_preapproval(self, *, company, plan, start_at, back_url,
-                           payer_email=""):
+                           payer_email="", transaction_amount=None):
         reference = f"fake-{uuid4().hex[:12]}"
         session = CheckoutSession(
             reference=reference,
@@ -36,7 +36,7 @@ class FakeGateway(BillingGateway):
             "payer_email": payer_email,
             "company_id": str(company.id),
             "plan_code": plan.code,
-            "amount": Decimal(plan.price),
+            "amount": Decimal(transaction_amount if transaction_amount is not None else plan.price),
         }
         return session
 

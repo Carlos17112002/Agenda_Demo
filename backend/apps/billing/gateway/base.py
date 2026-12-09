@@ -40,7 +40,7 @@ class RemotePayment:
 class BillingGateway(ABC):
     @abstractmethod
     def create_preapproval(self, *, company, plan, start_at, back_url,
-                           payer_email="") -> CheckoutSession:
+                           payer_email="", transaction_amount=None) -> CheckoutSession:
         raise NotImplementedError
 
     @abstractmethod

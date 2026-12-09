@@ -383,7 +383,7 @@ class BillingPaymentMethod(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["company"],
-                condition=Q(status__in=["pending", "authorized", "paused"]),
+                condition=Q(status__in=["authorized", "paused"]),
                 name="unique_active_payment_method_per_company",
             ),
         ]
