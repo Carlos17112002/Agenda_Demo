@@ -123,9 +123,13 @@ function BrandingForm({ branding }: { branding: Branding }) {
   const secondaryField = paletteMode === 'dark' ? 'dark_secondary_color' : 'secondary_color';
   const primaryColor = values[primaryField];
   const secondaryColor = values[secondaryField];
-  const previewForeground = readableForeground(primaryColor);
-  const previewSurface = paletteMode === 'dark' ? '#0b1220' : '#f8fafc';
-  const previewText = paletteMode === 'dark' ? '#f8fafc' : '#0f172a';
+  const previewPrimaryColor = values.theme_mode === 'dark'
+    ? values.dark_primary_color : values.primary_color;
+  const previewSecondaryColor = values.theme_mode === 'dark'
+    ? values.dark_secondary_color : values.secondary_color;
+  const previewForeground = readableForeground(previewPrimaryColor);
+  const previewSurface = values.theme_mode === 'dark' ? '#0b1220' : '#f8fafc';
+  const previewText = values.theme_mode === 'dark' ? '#f8fafc' : '#0f172a';
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -224,7 +228,12 @@ function BrandingForm({ branding }: { branding: Branding }) {
           </FormRow>
         </fieldset>
 
-        <Field label="Tema" htmlFor="branding-theme" error={errors.theme_mode?.message}>
+        <Field
+          label="Tema predeterminado"
+          htmlFor="branding-theme"
+          error={errors.theme_mode?.message}
+          hint="Se aplica a la página pública y como tema inicial del panel. La preferencia personal del panel puede prevalecer."
+        >
           <Select id="branding-theme" {...register('theme_mode')}>
             <option value="light">Claro</option>
             <option value="dark">Oscuro</option>
@@ -326,7 +335,7 @@ function BrandingForm({ branding }: { branding: Branding }) {
         >
           <div
             className="rounded-lg p-4"
-            style={{ backgroundColor: primaryColor, color: previewForeground }}
+            style={{ backgroundColor: previewPrimaryColor, color: previewForeground }}
           >
             <p className="text-xs uppercase tracking-wide opacity-80">Página pública</p>
             <p className="mt-1 text-lg font-semibold">{values.display_name || branding.name}</p>
@@ -334,8 +343,8 @@ function BrandingForm({ branding }: { branding: Branding }) {
             <span
               className="mt-4 inline-flex rounded-md px-3 py-2 text-xs font-semibold"
               style={{
-                backgroundColor: secondaryColor,
-                color: readableForeground(secondaryColor),
+                backgroundColor: previewSecondaryColor,
+                color: readableForeground(previewSecondaryColor),
               }}
             >
               Reservar ahora

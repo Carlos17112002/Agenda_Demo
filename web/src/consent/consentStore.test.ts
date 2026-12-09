@@ -26,8 +26,8 @@ describe('consentStore', () => {
   });
 
   it('clears optional data when preferences are revoked', () => {
-    sessionStorage.setItem('agenda.web.theme', 'dark');
+    localStorage.setItem('agenda.web.theme', 'dark');
     clearOptionalData();
-    expect(sessionStorage.getItem('agenda.web.theme')).toBeNull();
+    expect(localStorage.getItem('agenda.web.theme')).toBeNull();
   });
 });

@@ -36,7 +36,7 @@ describe('ThemeProvider', () => {
   });
 
   test('la preferencia guardada manda sobre el tema de la empresa', () => {
-    sessionStorage.setItem('agenda.web.theme', 'light');
+    localStorage.setItem('agenda.web.theme', 'light');
     renderWithConsent('dark');
     expect(screen.getByRole('button', { name: 'light' })).toBeInTheDocument();
     expect(document.documentElement.dataset.theme).toBe('light');
@@ -46,12 +46,11 @@ describe('ThemeProvider', () => {
     renderWithConsent('light');
     await userEvent.click(screen.getByRole('button', { name: 'light' }));
     expect(screen.getByRole('button', { name: 'dark' })).toBeInTheDocument();
-    expect(sessionStorage.getItem('agenda.web.theme')).toBe('dark');
+    expect(localStorage.getItem('agenda.web.theme')).toBe('dark');
   });
 
   test('sin consentimiento de preferencias se usa el tema de la empresa', () => {
     writeConsent(false);
-    sessionStorage.setItem('agenda.web.theme', 'light');
     renderWithConsent('dark');
     expect(screen.getByRole('button', { name: 'dark' })).toBeInTheDocument();
     expect(document.documentElement.dataset.theme).toBe('dark');

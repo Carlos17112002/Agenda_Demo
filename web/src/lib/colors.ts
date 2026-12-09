@@ -34,10 +34,10 @@ export function contrastRatio(first: string, second: string): number {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-export function readableForeground(background: string): '#ffffff' | '#0f172a' {
-  return contrastRatio(background, '#ffffff') >= contrastRatio(background, '#0f172a')
+export function readableForeground(background: string): '#ffffff' | '#000000' {
+  return contrastRatio(background, '#ffffff') >= contrastRatio(background, '#000000')
     ? '#ffffff'
-    : '#0f172a';
+    : '#000000';
 }
 
 export function applyBrandTheme(

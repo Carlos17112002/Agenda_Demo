@@ -106,7 +106,7 @@ describe('AppLayout', () => {
     renderLayout(makeAuthValue({ logout }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Tema oscuro' }));
-    expect(sessionStorage.getItem('agenda.web.theme')).toBe('dark');
+    expect(localStorage.getItem('agenda.web.theme')).toBe('dark');
 
     await userEvent.click(screen.getByRole('button', { name: 'Salir' }));
     expect(logout).toHaveBeenCalledTimes(1);

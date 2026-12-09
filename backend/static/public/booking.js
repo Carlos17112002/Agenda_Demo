@@ -163,7 +163,9 @@
         channel <= 0.03928 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4),
       );
     const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-    return luminance > 0.45 ? '#090909' : '#FFFFFF';
+    const whiteContrast = 1.05 / (luminance + 0.05);
+    const blackContrast = (luminance + 0.05) / 0.05;
+    return whiteContrast >= blackContrast ? '#FFFFFF' : '#000000';
   }
 
   document.documentElement.style.setProperty(

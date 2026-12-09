@@ -14,8 +14,13 @@ describe('colors', () => {
   });
 
   test('elige texto oscuro sobre un fondo claro', () => {
-    expect(readableForeground('#facc15')).toBe('#0f172a');
+    expect(readableForeground('#facc15')).toBe('#000000');
     expect(readableForeground('#111827')).toBe('#ffffff');
+  });
+
+  test('mantiene contraste legible sobre colores intermedios', () => {
+    const foreground = readableForeground('#808080');
+    expect(contrastRatio('#808080', foreground)).toBeGreaterThanOrEqual(4.5);
   });
 
   test('aplica las variables de marca al documento', () => {
@@ -23,7 +28,7 @@ describe('colors', () => {
     const style = document.documentElement.style;
     expect(style.getPropertyValue('--brand-primary')).toBe('#10b981');
     expect(style.getPropertyValue('--brand-secondary')).toBe('#065f46');
-    expect(style.getPropertyValue('--brand-fg')).toBe('#0f172a');
+    expect(style.getPropertyValue('--brand-fg')).toBe('#000000');
   });
 
   test('aplica la paleta oscura cuando el tema es oscuro', () => {

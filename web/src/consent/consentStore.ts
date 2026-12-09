@@ -50,5 +50,5 @@ export function preferencesAllowed(): boolean {
 }
 
 export function clearOptionalData(): void {
-  sessionStorage.removeItem(THEME_KEY);
+  localStorage.removeItem(THEME_KEY);
 }

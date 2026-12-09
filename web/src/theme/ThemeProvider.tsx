@@ -22,7 +22,7 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 function readPreference(): ThemeMode | null {
-  const value = sessionStorage.getItem(THEME_KEY);
+  const value = localStorage.getItem(THEME_KEY);
   return value === 'light' || value === 'dark' ? value : null;
 }
 
@@ -52,7 +52,7 @@ export function ThemeProvider({
   }, [mode]);
 
   const setMode = useCallback((next: ThemeMode) => {
-    if (preferencesAllowed) sessionStorage.setItem(THEME_KEY, next);
+    if (preferencesAllowed) localStorage.setItem(THEME_KEY, next);
     setPreference(next);
   }, [preferencesAllowed]);
 

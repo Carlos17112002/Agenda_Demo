@@ -189,7 +189,7 @@ export const LEGAL_DOCS: Record<LegalKind, LegalDoc> = {
           ['agenda.web.refresh', 'Necesaria', 'sessionStorage', 'Renueva la sesión'],
           ['agenda.web.session', 'Necesaria', 'localStorage', 'Sesión y empresa activa'],
           ['agenda.consent.v1', 'Necesaria', 'localStorage', 'Preferencias de cookies'],
-          ['agenda.web.theme', 'Preferencias', 'sessionStorage', 'Tema elegido'],
+          ['agenda.web.theme', 'Preferencias', 'localStorage', 'Tema elegido'],
           ['agenda.booking.notice.v1', 'Necesaria', 'localStorage', 'Aviso de cookies de reserva'],
         ],
       },

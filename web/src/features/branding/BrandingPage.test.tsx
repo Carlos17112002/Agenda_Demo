@@ -71,7 +71,7 @@ describe('BrandingPage', () => {
     await screen.findByRole('heading', { name: 'Vista previa' });
     await userEvent.clear(screen.getByLabelText('Nombre visible'));
     await userEvent.type(screen.getByLabelText('Nombre visible'), 'Aurora Studio');
-    await userEvent.selectOptions(screen.getByLabelText('Tema'), 'dark');
+    await userEvent.selectOptions(screen.getByLabelText('Tema predeterminado'), 'dark');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() =>
@@ -118,6 +118,20 @@ describe('BrandingPage', () => {
         dark_secondary_color: '#6EE7B7',
       });
     });
+  });
+
+  test('la vista previa sigue el tema predeterminado seleccionado', async () => {
+    server.use(brandingHandler());
+    renderPage();
+
+    await screen.findByRole('heading', { name: 'Vista previa' });
+    const preview = screen.getByText('Página pública').parentElement;
+    expect(preview).toHaveStyle({ backgroundColor: '#10B981' });
+
+    await userEvent.selectOptions(screen.getByLabelText('Tema predeterminado'), 'dark');
+
+    expect(preview).toHaveStyle({ backgroundColor: '#34D399' });
+    expect(preview?.parentElement).toHaveStyle({ backgroundColor: '#0b1220' });
   });
 
   test('muestra el error del identificador ocupado', async () => {
