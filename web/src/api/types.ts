@@ -50,12 +50,29 @@ export type BootstrapCompany = CompanySummary & {
   tax_identifier?: string;
 };
 
+export type BillingAddonCheckout = {
+  id: UUID;
+  addon: 'branches' | 'workers';
+  status: 'pending' | 'paid' | 'failed' | 'cancelled';
+  quantity: number;
+  prorated_amount: string;
+  currency: string;
+  created_at: ISODateTime;
+};
+
+export type BillingAddonsResponse = {
+  addons: BillingAddon[];
+  pending_checkouts: BillingAddonCheckout[];
+};
+
 export type BillingSnapshot = {
   requires_payment_method: boolean;
   exempt: boolean;
   plan_limits: {
     code: 'branches' | 'workers';
     label: string;
+    base_limit: number | null;
+    addon_quantity: number;
     limit: number | null;
     used: number;
     remaining: number | null;
@@ -74,6 +91,36 @@ export type BillingSnapshot = {
   card_last4: string | null;
   payment_method_status: string | null;
   days_remaining: number | null;
+  recurring_total: string | null;
+  addons: BillingAddonsResponse['addons'];
+  pending_addon_checkouts: BillingAddonsResponse['pending_checkouts'];
+};
+
+export type BillingAddon = {
+  code: 'branches' | 'workers';
+  name: string;
+  quantity: number;
+  cancel_at_renewal_quantity: number;
+  monthly_price: string;
+  unit_price_for_new_purchase: string;
+  currency: string;
+  active: boolean;
+};
+
+export type BillingInvoice = {
+  id: UUID;
+  number: string;
+  description: string;
+  total: string;
+  currency: string;
+  status: string;
+  issued_at: ISODateTime;
+  items: {
+    description: string;
+    quantity: number;
+    unit_amount: string;
+    total: string;
+  }[];
 };
 
 export type Bootstrap = {

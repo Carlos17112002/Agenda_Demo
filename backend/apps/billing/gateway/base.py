@@ -33,6 +33,8 @@ class RemotePayment:
     status: str
     amount: Decimal
     paid_at: datetime
+    external_reference: str = ""
+    currency: str = "CLP"
 
 
 class BillingGateway(ABC):
@@ -51,6 +53,17 @@ class BillingGateway(ABC):
 
     @abstractmethod
     def update_preapproval_amount(self, reference, amount) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def create_addon_checkout(
+        self, *, company, checkout, addon, back_url, notification_url,
+        payer_email="",
+    ) -> CheckoutSession:
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_payment(self, payment_id) -> RemotePayment | None:
         raise NotImplementedError
 
     @abstractmethod

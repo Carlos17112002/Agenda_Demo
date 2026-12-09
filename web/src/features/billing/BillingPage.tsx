@@ -41,6 +41,26 @@ export function BillingPage() {
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState('');
+  const [addonQuantity, setAddonQuantity] = useState<Record<'branches' | 'workers', number>>({
+    branches: 1,
+    workers: 1,
+  });
+  const [addonCancellationQuantity, setAddonCancellationQuantity] = useState<
+    Record<'branches' | 'workers', number>
+  >({ branches: 1, workers: 1 });
+  const [addonCheckout, setAddonCheckout] = useState<{
+    checkout_id: string;
+    checkout_url: string;
+    addon: string;
+    quantity: number;
+    prorated_amount: string;
+    recurring_addition: string;
+    currency: string;
+    period_end: string;
+  } | null>(null);
+  const [invoiceDownloadError, setInvoiceDownloadError] = useState<string | null>(null);
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
+  const returnedAddonId = new URLSearchParams(window.location.search).get('complemento');
 
   const query = useQuery({
     queryKey: queryKeys.billing(companyId),
@@ -52,6 +72,12 @@ export function BillingPage() {
     queryKey: queryKeys.publicPlans(),
     queryFn: () => publicAccountsApi.plans(),
     enabled: canManage,
+  });
+
+  const invoicesQuery = useQuery({
+    queryKey: queryKeys.billingInvoices(companyId),
+    queryFn: () => billingApi.invoices(),
+    enabled: Boolean(companyId),
   });
 
   const checkout = useMutation({
@@ -94,6 +120,26 @@ export function BillingPage() {
     },
   });
 
+  const purchaseAddon = useMutation({
+    mutationFn: ({ addon, quantity }: { addon: 'branches' | 'workers'; quantity: number }) =>
+      billingApi.purchaseAddon(addon, quantity),
+    onSuccess: (result) => {
+      setAddonCheckout(result);
+      setNotice('El cupo se habilitará después de que Mercado Pago confirme el pago.');
+    },
+  });
+
+  const cancelAddon = useMutation({
+    mutationFn: ({ addon, quantity }: { addon: 'branches' | 'workers'; quantity: number }) =>
+      billingApi.cancelAddon(addon, quantity),
+    onSuccess: async () => {
+      setAddonCheckout(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.billing(companyId) });
+      await refreshBootstrap();
+      setNotice('La cancelación del cupo quedó programada para la próxima renovación.');
+    },
+  });
+
   useEffect(() => {
     if (!bootstrap?.billing?.requires_payment_method) return;
     const returned = new URLSearchParams(window.location.search).get('retorno');
@@ -103,6 +149,18 @@ export function BillingPage() {
     refresh.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!returnedAddonId) return undefined;
+    window.history.replaceState({}, '', '/facturacion');
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      void queryClient.invalidateQueries({ queryKey: queryKeys.billing(companyId) });
+      if (attempts >= 20) window.clearInterval(timer);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [companyId, queryClient, returnedAddonId]);
 
   useEffect(() => {
     if (!confirming) return;
@@ -135,13 +193,44 @@ export function BillingPage() {
   }
 
   const data = query.data!;
-  const error = checkout.error ?? refresh.error ?? cancel.error ?? changePlan.error;
+  const error = checkout.error ?? refresh.error ?? cancel.error ?? changePlan.error
+    ?? purchaseAddon.error ?? cancelAddon.error;
   const plans = plansQuery.data?.results ?? [];
+  const invoices = invoicesQuery.data?.results ?? [];
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId)
     ?? plans.find((plan) => plan.code === data.plan?.code);
   const canChangePlan = Boolean(
     canManage && selectedPlan && selectedPlan.code !== data.plan?.code,
   );
+  const returnedCheckout = data.pending_addon_checkouts.find(
+    (item) => item.id === returnedAddonId,
+  );
+  const addonOptions = [
+    { code: 'branches' as const, label: 'Sucursales', unit: 'sucursal', plural: 'sucursales' },
+    { code: 'workers' as const, label: 'Trabajadores', unit: 'trabajador', plural: 'trabajadores' },
+  ];
+
+  async function downloadInvoice(invoiceId: string) {
+    setDownloadingInvoiceId(invoiceId);
+    setInvoiceDownloadError(null);
+    try {
+      const result = await billingApi.downloadInvoice(invoiceId);
+      const objectUrl = URL.createObjectURL(result.blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = result.filename ?? 'factura.pdf';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+    } catch (downloadError) {
+      setInvoiceDownloadError(
+        downloadError instanceof Error ? downloadError.message : 'No se pudo descargar la factura.',
+      );
+    } finally {
+      setDownloadingInvoiceId(null);
+    }
+  }
 
   return (
     <main className="min-h-screen bg-surface px-4 py-10">
@@ -174,9 +263,21 @@ export function BillingPage() {
             {notice}
           </p>
         ) : null}
+        {returnedAddonId ? (
+          <p
+            role="status"
+            className="rounded-lg border border-line bg-panel px-4 py-3 text-sm text-ink"
+          >
+            {returnedCheckout?.status === 'paid'
+              ? 'Pago confirmado. Los cupos adicionales ya están activos.'
+              : returnedCheckout?.status === 'failed'
+                ? 'El pago no fue aprobado. No se habilitaron cupos adicionales.'
+                : 'Estamos confirmando el pago. Los cupos se habilitarán cuando Mercado Pago lo apruebe.'}
+          </p>
+        ) : null}
 
         {data.requires_payment_method ? (
-          <section className="rounded-xl border border-brand/40 bg-brand-soft p-6">
+          <section id="payment-method" className="rounded-xl border border-brand/40 bg-brand-soft p-6">
             <h2 className="text-lg font-semibold text-ink">
               Registra una tarjeta para seguir usando los módulos de tu empresa
             </h2>
@@ -220,7 +321,7 @@ export function BillingPage() {
           </section>
         ) : null}
 
-        <section className="rounded-xl border border-line bg-panel p-6">
+        <section id="subscription" className="rounded-xl border border-line bg-panel p-6">
           <h2 className="text-lg font-semibold text-ink">Suscripción</h2>
           <dl className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
@@ -240,6 +341,14 @@ export function BillingPage() {
             <div>
               <dt className="text-xs uppercase text-muted">Próximo cobro</dt>
               <dd className="text-sm font-medium text-ink">{formatDate(data.next_charge_at)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase text-muted">Total recurrente</dt>
+              <dd className="text-sm font-medium text-ink">
+                {data.recurring_total && data.plan
+                  ? `${money(data.recurring_total, data.plan.currency)} / ${data.plan.billing_period === 'yearly' ? 'año' : 'mes'}`
+                  : '—'}
+              </dd>
             </div>
             <div>
               <dt className="text-xs uppercase text-muted">Método de pago</dt>
@@ -331,6 +440,194 @@ export function BillingPage() {
               Cancelar suscripción
             </Button>
           ) : null}
+        </section>
+
+        <section className="rounded-xl border border-line bg-panel p-6">
+          <h2 className="text-lg font-semibold text-ink">Cupos adicionales</h2>
+          <p className="mt-1 text-sm text-muted">
+            Compra sucursales o trabajadores sin cambiar de plan. Se cobra ahora el prorrateo
+            del período restante y el precio mensual se suma a las próximas renovaciones.
+          </p>
+          {data.payment_method_status !== 'authorized' ? (
+            <p className="mt-4 rounded-lg border border-warning bg-warning-soft px-4 py-3 text-sm text-warning">
+              Para comprar cupos, primero registra una tarjeta autorizada en{' '}
+              <a className="font-semibold underline" href="#payment-method">Facturación</a>.
+            </p>
+          ) : null}
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {addonOptions.map((option) => {
+              const addon = data.addons.find((item) => item.code === option.code);
+              const limit = data.plan_limits.find((item) => item.code === option.code);
+              const activeQuantity = Math.max(
+                0,
+                (addon?.quantity ?? 0) - (addon?.cancel_at_renewal_quantity ?? 0),
+              );
+              const canBuy = Boolean(
+                canManage && addon?.active && limit && limit.base_limit !== null
+                && data.payment_method_status === 'authorized',
+              );
+              const cancelableQuantity = Math.max(
+                0,
+                (addon?.quantity ?? 0) - (addon?.cancel_at_renewal_quantity ?? 0),
+              );
+              return (
+                <article key={option.code} className="rounded-lg border border-line bg-surface p-4">
+                  <h3 className="font-semibold text-ink">{option.label}</h3>
+                  <p className="mt-1 text-sm text-muted">
+                    {money(addon?.unit_price_for_new_purchase ?? addon?.monthly_price ?? '0', addon?.currency ?? data.plan?.currency ?? 'CLP')}
+                    {' / '}{option.unit} al mes
+                  </p>
+                  <p className="mt-2 text-sm text-ink">
+                    {limit
+                      ? `Usas ${limit.used} de ${limit.limit ?? 'sin límite'} ${option.plural}; te quedan ${limit.remaining ?? 'sin límite'}.`
+                      : 'Este cupo no está incluido en tu plan.'}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    {activeQuantity} {option.plural} extra activos
+                    {addon?.cancel_at_renewal_quantity
+                      ? ` · ${addon.cancel_at_renewal_quantity} se cancelarán en la próxima renovación`
+                      : ''}
+                  </p>
+                  {canManage ? (
+                    <div className="mt-4 space-y-3">
+                      <label className="block text-xs font-medium text-ink">
+                        Cantidad a comprar
+                        <select
+                          className="mt-1 block w-full rounded-md border border-line bg-panel px-3 py-2 text-sm"
+                          value={addonQuantity[option.code]}
+                          onChange={(event) => setAddonQuantity((current) => ({
+                            ...current,
+                            [option.code]: Number(event.target.value),
+                          }))}
+                        >
+                          {Array.from({ length: 10 }, (_, index) => index + 1).map((quantity) => (
+                            <option key={quantity} value={quantity}>{quantity}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <Button
+                        onClick={() => purchaseAddon.mutate({
+                          addon: option.code,
+                          quantity: addonQuantity[option.code],
+                        })}
+                        disabled={!canBuy || purchaseAddon.isPending}
+                      >
+                        {purchaseAddon.isPending
+                          ? 'Preparando pago…'
+                          : `Comprar ${addonQuantity[option.code] === 1 ? option.unit : option.plural}`}
+                      </Button>
+                      {cancelableQuantity > 0 ? (
+                        <>
+                          <label className="block text-xs font-medium text-ink">
+                            Cantidad a cancelar
+                            <select
+                              className="mt-1 block w-full rounded-md border border-line bg-panel px-3 py-2 text-sm"
+                              value={Math.min(
+                                addonCancellationQuantity[option.code],
+                                cancelableQuantity,
+                              )}
+                              onChange={(event) => setAddonCancellationQuantity((current) => ({
+                                ...current,
+                                [option.code]: Number(event.target.value),
+                              }))}
+                            >
+                              {Array.from({ length: cancelableQuantity }, (_, index) => index + 1)
+                                .map((quantity) => (
+                                  <option key={quantity} value={quantity}>{quantity}</option>
+                                ))}
+                            </select>
+                          </label>
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              const quantity = Math.min(
+                                addonCancellationQuantity[option.code],
+                                cancelableQuantity,
+                              );
+                              if (window.confirm(
+                                `¿Programar la cancelación de ${quantity} ${quantity === 1 ? option.unit : option.plural} para la próxima renovación?`,
+                              )) {
+                                cancelAddon.mutate({ addon: option.code, quantity });
+                              }
+                            }}
+                            disabled={cancelAddon.isPending}
+                          >
+                            Programar cancelación
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+          {!canManage ? (
+            <p className="mt-3 text-xs text-muted">
+              Solo el propietario o un administrador puede comprar o cancelar cupos.
+            </p>
+          ) : null}
+          {addonCheckout ? (
+            <div className="mt-4 rounded-lg border border-brand/40 bg-brand-soft p-4">
+              <p className="text-sm text-ink">
+                Paga ahora {money(addonCheckout.prorated_amount, addonCheckout.currency)} por{' '}
+                {addonCheckout.quantity} {addonCheckout.addon === 'branches' ? 'sucursal(es)' : 'trabajador(es)'}.
+                {' '}Luego se agregarán {money(addonCheckout.recurring_addition, addonCheckout.currency)} a cada renovación.
+              </p>
+              <a
+                className="mt-3 inline-block rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white"
+                href={addonCheckout.checkout_url}
+              >
+                Continuar al pago
+              </a>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="rounded-xl border border-line bg-panel p-6">
+          <h2 className="text-lg font-semibold text-ink">Facturas</h2>
+          {invoicesQuery.isLoading ? (
+            <p className="mt-3 text-sm text-muted">Cargando facturas…</p>
+          ) : invoicesQuery.isError ? (
+            <ErrorBanner message={
+              invoicesQuery.error instanceof ApiError
+                ? invoicesQuery.error.message : 'No se pudieron cargar las facturas.'
+            } />
+          ) : invoices.length ? (
+            <ul className="mt-4 divide-y divide-line">
+              {invoices.map((invoice) => (
+                <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-ink">
+                      {invoice.number} · {money(invoice.total, invoice.currency)}
+                    </p>
+                    <p className="text-xs text-muted">
+                      {formatDate(invoice.issued_at)} · {invoice.description}
+                    </p>
+                    {invoice.items.length ? (
+                      <ul className="mt-2 space-y-1">
+                        {invoice.items.map((item, index) => (
+                          <li key={`${invoice.id}-${index}`} className="text-xs text-muted">
+                            {item.quantity} × {item.description}: {money(item.total, invoice.currency)}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void downloadInvoice(invoice.id)}
+                    disabled={downloadingInvoiceId === invoice.id}
+                  >
+                    {downloadingInvoiceId === invoice.id ? 'Descargando…' : 'Descargar PDF'}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-muted">Todavía no hay facturas disponibles.</p>
+          )}
+          {invoiceDownloadError ? <ErrorBanner message={invoiceDownloadError} /> : null}
         </section>
       </div>
     </main>

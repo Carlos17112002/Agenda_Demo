@@ -119,6 +119,68 @@ class MercadoPagoGateway(BillingGateway):
             payload={"auto_recurring": {"transaction_amount": amount}},
         )
 
+    def create_addon_checkout(
+        self, *, company, checkout, addon, back_url, notification_url,
+        payer_email="",
+    ):
+        amount = Decimal(checkout.prorated_amount)
+        amount = int(amount) if amount == amount.to_integral_value() else float(amount)
+        payload = {
+            "items": [{
+                "id": addon.code,
+                "title": addon.name,
+                "description": f"Prorrateo de {checkout.quantity} cupo(s)",
+                "quantity": 1,
+                "currency_id": checkout.currency,
+                "unit_price": amount,
+            }],
+            "external_reference": str(checkout.id),
+            "payer": {"email": payer_email} if payer_email else None,
+            "back_urls": {
+                "success": f"{back_url}&resultado=aprobado",
+                "failure": f"{back_url}&resultado=rechazado",
+                "pending": f"{back_url}&resultado=pendiente",
+            },
+            "auto_return": "approved",
+            "notification_url": notification_url,
+            "statement_descriptor": "AGENDA",
+        }
+        data = self._request("POST", "/checkout/preferences", payload=payload)
+        reference = str(data.get("id", ""))
+        if not reference:
+            raise GatewayError("Mercado Pago no devolvió el identificador del checkout.")
+        checkout_url = (
+            data.get("sandbox_init_point") if self.mode == "sandbox"
+            else data.get("init_point")
+        )
+        return CheckoutSession(
+            reference=reference,
+            checkout_url=checkout_url or data.get("init_point", ""),
+        )
+
+    def get_payment(self, payment_id):
+        data = self._request("GET", f"/v1/payments/{payment_id}")
+        status_map = {
+            "approved": "approved",
+            "pending": "pending",
+            "in_process": "pending",
+            "rejected": "rejected",
+            "cancelled": "rejected",
+        }
+        payment_status = status_map.get(data.get("status", ""))
+        if payment_status is None:
+            return None
+        return RemotePayment(
+            reference=str(data.get("id", payment_id)),
+            preapproval_reference=str(data.get("preapproval_id", "") or ""),
+            status=payment_status,
+            amount=Decimal(str(data.get("transaction_amount", "0"))),
+            paid_at=_parse_datetime(data.get("date_approved") or data.get("date_created"))
+            or timezone.now(),
+            external_reference=str(data.get("external_reference", "") or ""),
+            currency=str(data.get("currency_id", "") or ""),
+        )
+
     def _map_payment(self, item):
         status = PAYMENT_STATUS_MAP.get(item.get("status", ""))
         if status is None:

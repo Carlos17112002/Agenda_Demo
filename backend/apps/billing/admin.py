@@ -2,7 +2,10 @@ from django.contrib import admin
 
 from apps.identity.admin_access import has_saas_access
 
-from .models import Invoice, Payment, Plan, PlanFeature, Subscription
+from .models import (
+    AddonCheckout, BillingAddon, Invoice, InvoiceLineItem, Payment, Plan, PlanFeature,
+    Subscription, SubscriptionAddon,
+)
 
 
 def saas_admin(user):
@@ -12,6 +15,38 @@ def saas_admin(user):
 class PlanFeatureInline(admin.TabularInline):
     model = PlanFeature
     extra = 0
+
+
+class InvoiceLineItemInline(admin.TabularInline):
+    model = InvoiceLineItem
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(BillingAddon)
+class BillingAddonAdmin(admin.ModelAdmin):
+    list_display = ("name", "code", "monthly_price", "currency", "active")
+    list_filter = ("active", "currency")
+    search_fields = ("name", "code")
+    readonly_fields = ("id",)
+
+    def has_module_permission(self, request):
+        return saas_admin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return saas_admin(request.user)
+
+    def has_add_permission(self, request):
+        return saas_admin(request.user)
+
+    def has_change_permission(self, request, obj=None):
+        return saas_admin(request.user)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Plan)
@@ -124,6 +159,7 @@ class InvoiceAdmin(admin.ModelAdmin):
     search_fields = ("number", "company__name", "description")
     date_hierarchy = "issued_at"
     readonly_fields = [field.name for field in Invoice._meta.fields]
+    inlines = [InvoiceLineItemInline]
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request).select_related("company", "subscription")
@@ -144,6 +180,57 @@ class InvoiceAdmin(admin.ModelAdmin):
         if obj is None:
             return queryset.exists()
         return queryset.filter(company=obj.company).exists()
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(SubscriptionAddon)
+class SubscriptionAddonAdmin(admin.ModelAdmin):
+    list_display = (
+        "company", "subscription", "addon", "quantity", "cancel_at_renewal_quantity",
+        "unit_monthly_price",
+    )
+    list_filter = ("addon",)
+    search_fields = ("company__name", "company__slug")
+    readonly_fields = [field.name for field in SubscriptionAddon._meta.fields]
+
+    def has_module_permission(self, request):
+        return saas_admin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return saas_admin(request.user)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(AddonCheckout)
+class AddonCheckoutAdmin(admin.ModelAdmin):
+    list_display = (
+        "created_at", "company", "addon", "quantity", "prorated_amount", "currency", "status",
+    )
+    list_filter = ("status", "addon", "currency")
+    search_fields = ("company__name", "provider_reference", "payment_reference")
+    readonly_fields = [field.name for field in AddonCheckout._meta.fields]
+
+    def has_module_permission(self, request):
+        return saas_admin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return saas_admin(request.user)
 
     def has_add_permission(self, request):
         return False

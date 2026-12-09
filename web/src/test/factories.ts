@@ -82,6 +82,8 @@ export function makeBootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
         {
           code: 'branches',
           label: 'Sucursales activas',
+          base_limit: 3,
+          addon_quantity: 0,
           limit: 3,
           used: 1,
           remaining: 2,
@@ -90,6 +92,8 @@ export function makeBootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
         {
           code: 'workers',
           label: 'Trabajadores activos',
+          base_limit: 10,
+          addon_quantity: 0,
           limit: 10,
           used: 1,
           remaining: 9,
@@ -109,6 +113,9 @@ export function makeBootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
       card_last4: null,
       payment_method_status: null,
       days_remaining: 14,
+      recurring_total: '19990.00',
+      addons: [],
+      pending_addon_checkouts: [],
     },
     permission_catalog: [
       'bookings.read',

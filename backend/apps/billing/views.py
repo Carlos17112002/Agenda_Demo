@@ -3,7 +3,7 @@ import logging
 from django.conf import settings
 from django.db.models import Prefetch
 from django.http import Http404, HttpResponse, HttpResponseRedirect
-from rest_framework import mixins, status, viewsets
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -18,8 +18,12 @@ from apps.tenancy.models import Company
 from apps.tenancy.permissions import HasTenantContext, HasTenantPermission
 from apps.tenancy.serializers import SaasCompanyCreateSerializer
 
+from .addons import (
+    billing_addon_snapshot, cancel_addon_quantity, create_addon_checkout,
+    process_addon_payment,
+)
 from .gating import current_subscription
-from .gateway import GatewayError, fake_authorize, get_gateway
+from .gateway import GatewayError, fake_authorize, fake_authorize_addon, get_gateway
 from .gateway.signature import verify_mercadopago_signature
 from .models import BillingPaymentMethod, Invoice, Payment, Plan, Subscription
 from .payment_methods import (
@@ -452,6 +456,52 @@ class BillingPaymentMethodViewSet(viewsets.GenericViewSet):
         return Response(billing_snapshot(company))
 
 
+class BillingAddonInputSerializer(serializers.Serializer):
+    addon = serializers.ChoiceField(choices=["branches", "workers"])
+    quantity = serializers.IntegerField(min_value=1, max_value=50, default=1)
+
+
+class BillingAddonViewSet(viewsets.GenericViewSet):
+    permission_classes = [IsAuthenticated, HasTenantContext, HasTenantPermission]
+    serializer_class = BillingAddonInputSerializer
+
+    def get_required_tenant_permission(self):
+        return "subscription.manage" if self.action in {"purchase", "cancel"} else "subscription.read"
+
+    def list(self, request):
+        return Response(billing_addon_snapshot(tenant_of(request)))
+
+    @action(detail=False, methods=["post"])
+    def purchase(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = create_addon_checkout(
+                tenant_of(request),
+                serializer.validated_data["addon"],
+                serializer.validated_data["quantity"],
+                actor=request.user,
+            )
+        except GatewayError as exc:
+            raise GatewayUnavailable(str(exc))
+        return Response(result, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def cancel(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = cancel_addon_quantity(
+                tenant_of(request),
+                serializer.validated_data["addon"],
+                serializer.validated_data["quantity"],
+                actor=request.user,
+            )
+        except GatewayError as exc:
+            raise GatewayUnavailable(str(exc))
+        return Response({**result, **billing_addon_snapshot(tenant_of(request))})
+
+
 class FakeCheckoutView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -462,6 +512,24 @@ class FakeCheckoutView(APIView):
         back_url = fake_authorize(reference)
         if back_url is None:
             raise Http404
+        return HttpResponseRedirect(back_url)
+
+
+class FakeAddonCheckoutView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, reference):
+        if settings.BILLING_GATEWAY != "fake":
+            raise Http404
+        result = fake_authorize_addon(reference)
+        if result is None:
+            raise Http404
+        back_url, remote_payment = result
+        try:
+            process_addon_payment(remote_payment)
+        except GatewayError as exc:
+            raise GatewayUnavailable(str(exc))
         return HttpResponseRedirect(back_url)
 
 
@@ -507,6 +575,10 @@ class MercadoPagoWebhookView(APIView):
                     ).first()
                     if method is not None:
                         reconcile_method(method)
+            elif topic == "payment":
+                remote = get_gateway().get_payment(data_id)
+                if remote is not None:
+                    process_addon_payment(remote)
         except GatewayError:
             return Response({"detail": "Pasarela no disponible."}, status=503)
         return Response({"status": "ok"})

@@ -9,7 +9,9 @@ from rest_framework.exceptions import APIException, ValidationError
 from apps.audit.services import record_event
 from apps.tenancy.models import Company
 
-from .models import Invoice, Payment, Plan, Subscription, add_billing_period
+from .models import (
+    Invoice, InvoiceLineItem, Payment, Plan, Subscription, add_billing_period,
+)
 
 
 class BillingError(APIException):
@@ -116,7 +118,12 @@ def change_plan(subscription, plan, *, actor=None):
             None,
         )
         limit = feature.limit_value if feature else None
-        if limit is not None and count > limit:
+        from .models import SubscriptionAddon
+
+        addon_quantity = SubscriptionAddon.objects.filter(
+            subscription=subscription, addon__code=code,
+        ).aggregate(total=Sum("quantity"))["total"] or 0
+        if limit is not None and count > limit + addon_quantity:
             label = LIMIT_LABELS[code]
             raise ValidationError({
                 "plan": (
@@ -190,7 +197,7 @@ def _next_invoice_sequence(company):
 
 @transaction.atomic
 def record_payment(subscription, *, amount, method, reference="", actor=None,
-                   paid_at=None, description=""):
+                   paid_at=None, description="", line_items=None):
     amount = _money(amount)
     if amount <= 0:
         raise ValidationError({"amount": "El pago debe ser mayor que cero."})
@@ -245,6 +252,15 @@ def record_payment(subscription, *, amount, method, reference="", actor=None,
     )
     invoice.payment = payment
     invoice.save(update_fields=["payment"])
+    line_items = line_items or [{
+        "description": description or f"Suscripción {subscription.plan.name}",
+        "quantity": 1,
+        "unit_amount": amount,
+        "total": amount,
+    }]
+    InvoiceLineItem.objects.bulk_create([
+        InvoiceLineItem(invoice=invoice, **item) for item in line_items
+    ])
 
     subscription.status = Subscription.Status.ACTIVE
     subscription.current_period_start = period_start
@@ -264,6 +280,70 @@ def record_payment(subscription, *, amount, method, reference="", actor=None,
         "method": method,
         "reference": reference,
         "invoice": invoice.number,
+    })
+    return payment
+
+
+@transaction.atomic
+def record_addon_proration(subscription, *, checkout, reference, paid_at=None):
+    amount = _money(checkout.prorated_amount)
+    if amount <= 0:
+        raise ValidationError({"amount": "El pago debe ser mayor que cero."})
+    company = Company.objects.select_for_update().get(pk=subscription.company_id)
+    subscription = (Subscription.objects.select_for_update().select_related("plan")
+                    .get(pk=subscription.pk))
+    existing = Payment.objects.filter(
+        company=company, reference=reference, status=Payment.Status.COMPLETED,
+    ).first()
+    if existing:
+        return existing
+    now = paid_at or timezone.now()
+    sequence = _next_invoice_sequence(company)
+    description = (
+        f"Prorrateo de {checkout.quantity} × {checkout.addon.name} "
+        "hasta el próximo cobro"
+    )
+    invoice = Invoice.objects.create(
+        company=company,
+        subscription=subscription,
+        sequence=sequence,
+        number=f"FAC-{sequence:06}",
+        description=description,
+        subtotal=amount,
+        tax=Decimal("0"),
+        total=amount,
+        currency=checkout.currency,
+        status=Invoice.Status.PAID,
+        period_start=checkout.period_start,
+        period_end=checkout.period_end,
+        paid_at=now,
+    )
+    payment = Payment.objects.create(
+        company=company,
+        subscription=subscription,
+        amount=amount,
+        currency=checkout.currency,
+        method=Payment.Method.CARD,
+        reference=reference,
+        paid_at=now,
+        period_start=checkout.period_start,
+        period_end=checkout.period_end,
+    )
+    invoice.payment = payment
+    invoice.save(update_fields=["payment"])
+    InvoiceLineItem.objects.create(
+        invoice=invoice,
+        description=description,
+        quantity=checkout.quantity,
+        unit_amount=(amount / checkout.quantity).quantize(Decimal("0.01")),
+        total=amount,
+    )
+    _audit("billing.addon_proration_paid", subscription, None, {
+        "addon": checkout.addon.code,
+        "quantity": checkout.quantity,
+        "amount": str(amount),
+        "invoice": invoice.number,
+        "reference": reference,
     })
     return payment
 

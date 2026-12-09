@@ -22,8 +22,9 @@ from apps.bookings.public import (
 )
 from apps.bookings.public_page import PublicBookingPageView
 from apps.billing.views import (
-    BillingPaymentMethodViewSet, BillingReconcileView, BillingSnapshotView,
-    FakeCheckoutView, InvoicePDFView, MercadoPagoWebhookView,
+    BillingAddonViewSet, BillingPaymentMethodViewSet, BillingReconcileView,
+    BillingSnapshotView, FakeAddonCheckoutView, FakeCheckoutView, InvoicePDFView,
+    MercadoPagoWebhookView,
     PublicPlanViewSet, SaasCompanyViewSet, SaasInvoiceViewSet, SaasPaymentViewSet,
     SaasPlanViewSet, SaasSubscriptionViewSet, SaasSummaryView, SubscriptionInvoiceViewSet,
     SubscriptionPaymentViewSet, SubscriptionViewSet,
@@ -82,6 +83,7 @@ router.register("subscription/payments", SubscriptionPaymentViewSet, basename="s
 router.register("subscription/invoices", SubscriptionInvoiceViewSet, basename="subscription-invoice")
 router.register("billing/payment-method", BillingPaymentMethodViewSet,
                 basename="billing-payment-method")
+router.register("billing/add-ons", BillingAddonViewSet, basename="billing-add-on")
 
 saas_router = DefaultRouter()
 saas_router.register("plans", SaasPlanViewSet, basename="saas-plan")
@@ -181,6 +183,8 @@ urlpatterns = [
          name="billing-payment-method-snapshot"),
     path("api/v1/billing/fake/checkout/<str:reference>/",
          FakeCheckoutView.as_view(), name="billing-fake-checkout"),
+    path("api/v1/billing/fake/addon-checkout/<str:reference>/",
+         FakeAddonCheckoutView.as_view(), name="billing-fake-addon-checkout"),
     path("api/v1/billing/mercadopago/webhook/", MercadoPagoWebhookView.as_view(),
          name="mercadopago-webhook"),
     path("api/v1/billing/reconcile/", BillingReconcileView.as_view(),

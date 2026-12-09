@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from apps.tenancy.models import Company
 
-from .models import Invoice, Payment, Plan, PlanFeature, Subscription
+from .models import Invoice, InvoiceLineItem, Payment, Plan, PlanFeature, Subscription
 
 
 class PlanFeatureSerializer(serializers.ModelSerializer):
@@ -176,16 +176,24 @@ class PaymentSerializer(serializers.ModelSerializer):
         return [invoice.number for invoice in payment.invoices.all()]
 
 
+class InvoiceLineItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InvoiceLineItem
+        fields = ["description", "quantity", "unit_amount", "total"]
+        read_only_fields = fields
+
+
 class InvoiceSerializer(serializers.ModelSerializer):
     company = serializers.UUIDField(source="company_id", read_only=True)
     subscription = serializers.UUIDField(source="subscription_id", read_only=True)
     payment = serializers.UUIDField(source="payment_id", read_only=True, allow_null=True)
+    items = InvoiceLineItemSerializer(many=True, read_only=True)
 
     class Meta:
         model = Invoice
         fields = ["id", "company", "subscription", "payment", "number", "description",
                   "subtotal", "tax", "total", "currency", "status", "period_start",
-                  "period_end", "issued_at", "due_at", "paid_at", "created_at"]
+                  "period_end", "issued_at", "due_at", "paid_at", "created_at", "items"]
         read_only_fields = fields
 
 

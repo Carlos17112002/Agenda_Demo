@@ -168,7 +168,11 @@ class Subscription(models.Model):
     def feature_limit(self, code):
         row = self.feature_row(code)
         if row and row.enabled and row.limit_value is not None:
-            return row.limit_value
+            addon_quantity = (
+                self.addons.filter(addon__code=code)
+                .aggregate(total=models.Sum("quantity"))["total"] or 0
+            )
+            return row.limit_value + addon_quantity
         return None
 
 
@@ -253,6 +257,94 @@ class Invoice(models.Model):
 
     def __str__(self):
         return f"{self.number} ({self.company_id})"
+
+
+class InvoiceLineItem(models.Model):
+    invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="items")
+    description = models.CharField(max_length=240)
+    quantity = models.PositiveIntegerField(default=1)
+    unit_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    total = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        ordering = ["id"]
+
+
+class BillingAddon(models.Model):
+    class Code(models.TextChoices):
+        BRANCHES = "branches", "Sucursal adicional"
+        WORKERS = "workers", "Trabajador adicional"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    code = models.CharField(max_length=16, choices=Code.choices, unique=True)
+    name = models.CharField(max_length=120)
+    monthly_price = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, default="CLP")
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["code"]
+
+    def __str__(self):
+        return self.name
+
+
+class SubscriptionAddon(models.Model):
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="billing_addons")
+    subscription = models.ForeignKey(
+        Subscription, on_delete=models.CASCADE, related_name="addons",
+    )
+    addon = models.ForeignKey(BillingAddon, on_delete=models.PROTECT, related_name="subscriptions")
+    quantity = models.PositiveIntegerField(default=0)
+    cancel_at_renewal_quantity = models.PositiveIntegerField(default=0)
+    unit_monthly_price = models.DecimalField(max_digits=12, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(cancel_at_renewal_quantity__lte=models.F("quantity")),
+                name="billing_addon_cancellation_within_quantity",
+            ),
+        ]
+
+
+class AddonCheckout(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendiente"
+        PAID = "paid", "Pagado"
+        FAILED = "failed", "Rechazado"
+        CANCELLED = "cancelled", "Cancelado"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name="billing_addon_checkouts",
+    )
+    subscription = models.ForeignKey(
+        Subscription, on_delete=models.PROTECT, related_name="addon_checkouts",
+    )
+    addon = models.ForeignKey(BillingAddon, on_delete=models.PROTECT, related_name="checkouts")
+    quantity = models.PositiveIntegerField()
+    unit_monthly_price = models.DecimalField(max_digits=12, decimal_places=2)
+    prorated_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3, default="CLP")
+    period_start = models.DateTimeField()
+    period_end = models.DateTimeField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    provider_reference = models.CharField(max_length=120, blank=True, default="")
+    payment_reference = models.CharField(max_length=120, null=True, blank=True, unique=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["company", "status"])]
 
 
 class BillingPaymentMethod(models.Model):

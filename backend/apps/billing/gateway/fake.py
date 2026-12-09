@@ -10,11 +10,15 @@ from .base import (
 
 _PREAPPROVALS: dict[str, dict] = {}
 _PAYMENTS: dict[str, RemotePayment] = {}
+_ADDON_CHECKOUTS: dict[str, dict] = {}
+_ONE_TIME_PAYMENTS: dict[str, RemotePayment] = {}
 
 
 def reset_fake_state():
     _PREAPPROVALS.clear()
     _PAYMENTS.clear()
+    _ADDON_CHECKOUTS.clear()
+    _ONE_TIME_PAYMENTS.clear()
 
 
 class FakeGateway(BillingGateway):
@@ -61,6 +65,30 @@ class FakeGateway(BillingGateway):
         if data is None:
             raise GatewayError("Preaprobación inexistente.")
         data["amount"] = Decimal(amount)
+
+    def create_addon_checkout(
+        self, *, company, checkout, addon, back_url, notification_url,
+        payer_email="",
+    ):
+        reference = f"fake-addon-{uuid4().hex[:12]}"
+        _ADDON_CHECKOUTS[reference] = {
+            "checkout_id": str(checkout.id),
+            "back_url": back_url,
+            "amount": Decimal(checkout.prorated_amount),
+            "currency": checkout.currency,
+            "addon": addon.code,
+            "payer_email": payer_email,
+        }
+        return CheckoutSession(
+            reference=reference,
+            checkout_url=(
+                f"{settings.BILLING_FAKE_BASE_URL}"
+                f"/api/v1/billing/fake/addon-checkout/{reference}/"
+            ),
+        )
+
+    def get_payment(self, payment_id):
+        return _ONE_TIME_PAYMENTS.get(payment_id)
 
     def list_payments(self, reference):
         return [p for p in _PAYMENTS.values() if p.preapproval_reference == reference]
@@ -111,3 +139,28 @@ def fake_add_payment(reference, *, amount, status="approved",
     )
     _PAYMENTS[payment_id] = payment
     return payment
+
+
+def fake_addon_payment(reference, *, status="approved", payment_reference=None):
+    data = _ADDON_CHECKOUTS.get(reference)
+    if data is None:
+        raise GatewayError("Checkout de complemento inexistente.")
+    payment_id = payment_reference or f"fake-addon-pay-{uuid4().hex[:12]}"
+    payment = RemotePayment(
+        reference=payment_id,
+        preapproval_reference="",
+        status=status,
+        amount=data["amount"],
+        paid_at=timezone.now(),
+        external_reference=data["checkout_id"],
+        currency=data["currency"],
+    )
+    _ONE_TIME_PAYMENTS[payment_id] = payment
+    return payment
+
+
+def fake_authorize_addon(reference):
+    data = _ADDON_CHECKOUTS.get(reference)
+    if data is None:
+        return None
+    return data["back_url"], fake_addon_payment(reference)

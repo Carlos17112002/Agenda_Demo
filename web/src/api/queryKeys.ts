@@ -62,4 +62,6 @@ export const queryKeys = {
   memberGrants: (companyId: UUID, membershipId: UUID) =>
     ['member-grants', companyId, membershipId] as const,
   billing: (companyId: UUID) => ['billing', companyId] as const,
+  billingAddons: (companyId: UUID) => ['billing-addons', companyId] as const,
+  billingInvoices: (companyId: UUID) => ['billing-invoices', companyId] as const,
 };

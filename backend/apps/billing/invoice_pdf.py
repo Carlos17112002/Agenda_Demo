@@ -122,26 +122,46 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
 
     # Tabla de conceptos
     elements.append(Paragraph("Conceptos", styles["heading"]))
-    concept_data = [
-        [Paragraph("Descripción", styles["body"]),
-         Paragraph("Período", styles["body"]),
-         Paragraph("Subtotal", styles["right"]),
-         Paragraph("Impuesto", styles["right"]),
-         Paragraph("Total", styles["right"])],
-        [Paragraph(
-            f"Suscripción {plan.name} ({plan.billing_period})", styles["small"]
-        ),
-         Paragraph(
-             f"{timezone.localtime(invoice.period_start).strftime('%d/%m/%Y')} — "
-             f"{timezone.localtime(invoice.period_end).strftime('%d/%m/%Y')}"
-             if invoice.period_start and invoice.period_end else "—", styles["small"]
-         ),
-         Paragraph(_money(invoice.subtotal, invoice.currency), styles["right"]),
-         Paragraph(_money(invoice.tax, invoice.currency), styles["right"]),
-         Paragraph(_money(invoice.total, invoice.currency), styles["right"])],
-    ]
+    invoice_items = list(invoice.items.all())
+    if invoice_items:
+        concept_data = [
+            [Paragraph("Descripción", styles["body"]),
+             Paragraph("Cantidad", styles["right"]),
+             Paragraph("Valor unitario", styles["right"]),
+             Paragraph("Total", styles["right"])],
+            *[
+                [
+                    Paragraph(item.description, styles["small"]),
+                    Paragraph(str(item.quantity), styles["right"]),
+                    Paragraph(_money(item.unit_amount, invoice.currency), styles["right"]),
+                    Paragraph(_money(item.total, invoice.currency), styles["right"]),
+                ]
+                for item in invoice_items
+            ],
+        ]
+    else:
+        concept_data = [
+            [Paragraph("Descripción", styles["body"]),
+             Paragraph("Período", styles["body"]),
+             Paragraph("Subtotal", styles["right"]),
+             Paragraph("Impuesto", styles["right"]),
+             Paragraph("Total", styles["right"])],
+            [Paragraph(
+                f"Suscripción {plan.name} ({plan.billing_period})", styles["small"]
+            ),
+             Paragraph(
+                 f"{timezone.localtime(invoice.period_start).strftime('%d/%m/%Y')} — "
+                 f"{timezone.localtime(invoice.period_end).strftime('%d/%m/%Y')}"
+                 if invoice.period_start and invoice.period_end else "—", styles["small"]
+             ),
+             Paragraph(_money(invoice.subtotal, invoice.currency), styles["right"]),
+             Paragraph(_money(invoice.tax, invoice.currency), styles["right"]),
+             Paragraph(_money(invoice.total, invoice.currency), styles["right"])],
+        ]
     concept_table = Table(
-        concept_data, colWidths=[55 * mm, 35 * mm, 30 * mm, 30 * mm, 30 * mm],
+        concept_data,
+        colWidths=([85 * mm, 20 * mm, 37 * mm, 37 * mm] if invoice_items
+                   else [50 * mm, 30 * mm, 30 * mm, 25 * mm, 25 * mm]),
         repeatRows=1,
     )
     concept_table.setStyle(TableStyle([

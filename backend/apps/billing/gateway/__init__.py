@@ -2,7 +2,8 @@ from .base import (
     BillingGateway, CheckoutSession, GatewayError, RemotePayment, RemotePreapproval,
 )
 from .fake import (
-    FakeGateway, fake_add_payment, fake_authorize, fake_cancel, fake_pause,
+    FakeGateway, fake_add_payment, fake_addon_payment, fake_authorize, fake_authorize_addon,
+    fake_cancel, fake_pause,
     fake_preapproval_amount, reset_fake_state,
 )
 
@@ -18,7 +19,7 @@ def get_gateway():
 
 __all__ = [
     "BillingGateway", "CheckoutSession", "FakeGateway", "GatewayError",
-    "RemotePayment", "RemotePreapproval", "fake_add_payment", "fake_authorize",
-    "fake_cancel", "fake_pause", "fake_preapproval_amount", "get_gateway",
-    "reset_fake_state",
+    "RemotePayment", "RemotePreapproval", "fake_add_payment", "fake_addon_payment",
+    "fake_authorize", "fake_authorize_addon", "fake_cancel", "fake_pause",
+    "fake_preapproval_amount", "get_gateway", "reset_fake_state",
 ]

@@ -1,6 +1,7 @@
 from apps.tenancy.models import Branch
 from apps.workforce.models import WorkerProfile
 
+from .addons import billing_addon_snapshot, recurring_subscription_total
 from .gating import (
     current_subscription,
     latest_payment_method,
@@ -36,6 +37,11 @@ def billing_snapshot(company):
             ("workers", "Trabajadores activos"),
         ):
             limit = subscription.feature_limit(code)
+            plan_feature = subscription.feature_row(code)
+            base_limit = (
+                plan_feature.limit_value
+                if plan_feature and plan_feature.enabled else None
+            )
             if code == "branches":
                 used = Branch.objects.filter(company=company, active=True).count()
             else:
@@ -43,12 +49,17 @@ def billing_snapshot(company):
             plan_limits.append({
                 "code": code,
                 "label": label,
+                "base_limit": base_limit,
                 "limit": limit,
+                "addon_quantity": max(0, limit - base_limit) if (
+                    limit is not None and base_limit is not None
+                ) else 0,
                 "used": used,
                 "remaining": None if limit is None else max(0, limit - used),
                 "at_limit": limit is not None and used >= limit,
             })
 
+    addon_data = billing_addon_snapshot(company)
     return {
         "requires_payment_method": requires_payment_method(company, subscription),
         "exempt": company.billing_exempt,
@@ -68,4 +79,9 @@ def billing_snapshot(company):
         "card_last4": (method.card_last4 or None) if method else None,
         "payment_method_status": method.status if method else None,
         "days_remaining": subscription.days_remaining() if subscription else None,
+        "addons": addon_data["addons"],
+        "pending_addon_checkouts": addon_data["pending_checkouts"],
+        "recurring_total": (
+            str(recurring_subscription_total(subscription)) if subscription else None
+        ),
     }

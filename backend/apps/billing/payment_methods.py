@@ -149,9 +149,11 @@ def sync_method_amount(company):
     subscription = current_subscription(company)
     if method is None or subscription is None:
         return False
+    from .addons import recurring_subscription_total
+
     try:
         get_gateway().update_preapproval_amount(
-            method.provider_reference, subscription.plan.price,
+            method.provider_reference, recurring_subscription_total(subscription),
         )
     except GatewayError:
         return False
@@ -180,6 +182,9 @@ def record_gateway_payment(company, remote_payment):
     subscription = open_subscription(company)
     if subscription is None:
         return False
+    from .addons import apply_addon_renewals, recurring_invoice_items
+
+    line_items = recurring_invoice_items(subscription)
     payment = record_payment(
         subscription,
         amount=remote_payment.amount,
@@ -187,7 +192,9 @@ def record_gateway_payment(company, remote_payment):
         reference=remote_payment.reference,
         paid_at=remote_payment.paid_at,
         description=f"Suscripción {subscription.plan.name}",
+        line_items=line_items,
     )
+    apply_addon_renewals(subscription)
     invoice = payment.invoices.first()
     if invoice is not None:
         send_payment_received_email(company, payment, invoice)
