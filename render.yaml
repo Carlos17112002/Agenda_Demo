@@ -22,8 +22,6 @@ services:
         value: https://agenda-demo-panel.onrender.com
       - key: DJANGO_EMAIL_BACKEND
         value: django.core.mail.backends.locmem.EmailBackend
-      - key: DJANGO_EMAIL_ALLOW_DISABLED
-        value: "true"
       - key: AGENDA_WEB_BASE_URL
         value: https://agenda-demo-panel.onrender.com
       - key: BILLING_GATEWAY
