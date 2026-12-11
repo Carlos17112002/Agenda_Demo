@@ -107,7 +107,8 @@ def create_booking(*, company, branch, service, worker, customer, start_at,
 
 
 def create_booking_series(*, company, branch, service, worker, customer, start_at,
-                          interval_weeks, occurrence_count, actor=None, notes=""):
+                          interval_weeks, occurrence_count, actor=None, notes="",
+                          source=Booking.Source.STAFF):
     """Create a finite weekly series atomically, preserving each local wall-clock time."""
     validate_target(company, branch, service, worker)
     if customer.company_id != company.id or not customer.active:
@@ -138,6 +139,7 @@ def create_booking_series(*, company, branch, service, worker, customer, start_a
             bookings.append(create_booking(
                 company=company, branch=branch, service=service, worker=worker,
                 customer=customer, start_at=occurrence_start, actor=actor, notes=notes,
+                source=source,
                 recurrence_series=series, recurrence_index=index + 1,
             ))
         record_event(

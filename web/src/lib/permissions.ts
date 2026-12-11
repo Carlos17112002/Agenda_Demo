@@ -1,4 +1,9 @@
 export function allows(permissions: string[], required: string): boolean {
+  if (required === 'imports.write') {
+    return ['customers.write', 'catalog.write', 'workforce.write', 'branches.manage'].some(
+      (permission) => permissions.includes(permission),
+    );
+  }
   if (required === 'bookings.read') {
     return permissions.includes('bookings.read') || permissions.includes('bookings.own.read');
   }
@@ -26,6 +31,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/equipo', label: 'Equipo', permission: 'workforce.read', feature: 'workforce' },
   { path: '/inventario', label: 'Inventario', permission: 'inventory.read', feature: 'inventory' },
   { path: '/sucursales', label: 'Sucursales', permission: 'branches.read', feature: 'branches', ownerOnly: true },
+  { path: '/importar', label: 'Importar datos', permission: 'imports.write' },
   { path: '/resumen', label: 'Resumen', permission: 'reports.read', feature: 'reports' },
   { path: '/usuarios', label: 'Usuarios', permission: 'company.manage' },
   { path: '/marca', label: 'Marca', permission: 'company.manage' },

@@ -19,6 +19,10 @@
   const bookingCodeInput = $('booking-code-input');
   const bookingLookupSubmit = $('booking-lookup-submit');
   const bookingLookupError = $('booking-lookup-error');
+  const recurrenceEnabled = $('booking-recurring');
+  const recurrenceFields = $('booking-recurrence-fields');
+  const recurrenceInterval = $('booking-interval-weeks');
+  const recurrenceCount = $('booking-occurrence-count');
   const serviceList = $('service-list');
   const branchSelect = $('branch-select');
   const workerSelect = $('worker-select');
@@ -36,6 +40,7 @@
   const confirmationStatus = $('confirmation-status');
   const confirmationHeading = $('confirmation-heading');
   const confirmationCode = $('confirmation-code');
+  const recurrenceBookings = $('recurrence-bookings');
   const confirmationDetail = $('confirmation-detail');
   const downloadReceipt = $('download-receipt');
   const cancelError = $('cancel-error');
@@ -339,8 +344,28 @@
     confirmationStatus.classList.toggle('is-cancelled', cancelled);
     confirmationHeading.textContent = cancelled
       ? 'Esta reserva fue cancelada.'
-      : 'Tu hora está reservada.';
+      : Number(booking.recurrence_count) > 1
+        ? 'Tus citas están reservadas.'
+        : 'Tu hora está reservada.';
     confirmationCode.textContent = booking.public_code || '';
+    clear(recurrenceBookings);
+    const seriesBookings = Array.isArray(booking.recurrence_bookings)
+      ? booking.recurrence_bookings
+      : [];
+    recurrenceBookings.hidden = seriesBookings.length < 2;
+    if (seriesBookings.length > 1) {
+      recurrenceBookings.append(el('h3', '', 'Códigos de tus citas'));
+      const list = el('ul', 'recurrence-code-list');
+      seriesBookings.forEach((occurrence) => {
+        const row = el('li', 'recurrence-code-item');
+        row.append(
+          el('span', '', formatStart(occurrence.start_at, occurrence.branch_timezone)),
+          el('strong', '', occurrence.public_code),
+        );
+        list.append(row);
+      });
+      recurrenceBookings.append(list);
+    }
     downloadReceipt.hidden = !booking.public_code;
     if (booking.public_code) {
       downloadReceipt.href = endpoints.receipt.replace(
@@ -352,6 +377,13 @@
     appendDetail('Profesional', booking.worker_name);
     appendDetail('Sucursal', booking.branch_name);
     appendDetail('Fecha', formatStart(booking.start_at, booking.branch_timezone));
+    if (Number(booking.recurrence_count) > 1) {
+      const interval = Number(booking.recurrence_interval_weeks);
+      appendDetail(
+        'Frecuencia',
+        `${interval === 1 ? 'Cada semana' : `Cada ${interval} semanas`} · ${booking.recurrence_count} citas`,
+      );
+    }
     appendDetail('Duración', booking.duration_minutes ? `${booking.duration_minutes} min` : '');
     appendDetail('Valor', formatMoney(booking.price));
     cancelButton.hidden = !['scheduled', 'confirmed'].includes(booking.status);
@@ -499,6 +531,27 @@
 
   bookingCodeInput.addEventListener('input', () => showError(bookingLookupError, ''));
 
+  function updateRecurrenceCounts() {
+    const interval = Number(recurrenceInterval.value);
+    const maximum = Math.min(13, Math.floor(90 / (7 * interval)) + 1);
+    const previous = Number(recurrenceCount.value) || 4;
+    recurrenceCount.replaceChildren();
+    for (let count = 2; count <= maximum; count += 1) {
+      const option = document.createElement('option');
+      option.value = String(count);
+      option.textContent = `${count} citas`;
+      recurrenceCount.append(option);
+    }
+    recurrenceCount.value = String(Math.min(previous, maximum));
+  }
+
+  recurrenceEnabled.addEventListener('change', () => {
+    recurrenceFields.hidden = !recurrenceEnabled.checked;
+    if (recurrenceEnabled.checked) updateRecurrenceCounts();
+  });
+  recurrenceInterval.addEventListener('change', updateRecurrenceCounts);
+  updateRecurrenceCounts();
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     showError(formError, '');
@@ -522,6 +575,10 @@
       notes: String(data.get('notes') || '').trim(),
       consent: Boolean(consentBox?.checked),
     };
+    if (recurrenceEnabled.checked) {
+      payload.interval_weeks = Number(recurrenceInterval.value);
+      payload.occurrence_count = Number(recurrenceCount.value);
+    }
     if (!payload.first_name || !payload.email) {
       showError(formError, 'Completa tu nombre y correo para confirmar.');
       return;

@@ -150,6 +150,28 @@
             <label class="field"><span>Teléfono</span><input name="phone" type="tel" autocomplete="tel" maxlength="32"></label>
           </div>
           <label class="field"><span>Notas (opcional)</span><textarea name="notes" rows="3" maxlength="500"></textarea></label>
+          <div class="recurrence-box">
+            <label class="consent" for="booking-recurring">
+              <input id="booking-recurring" type="checkbox">
+              <span>Quiero reservar este mismo horario de forma recurrente.</span>
+            </label>
+            <div id="booking-recurrence-fields" class="recurrence-fields" hidden>
+              <label class="field">
+                <span>Frecuencia</span>
+                <select id="booking-interval-weeks">
+                  <option value="1">Cada semana</option>
+                  <option value="2">Cada 2 semanas</option>
+                  <option value="3">Cada 3 semanas</option>
+                  <option value="4">Cada 4 semanas</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Cantidad de citas</span>
+                <select id="booking-occurrence-count"></select>
+              </label>
+            </div>
+            <p class="muted recurrence-note">Todas las fechas se validarán antes de confirmar.</p>
+          </div>
           <label class="consent" for="booking-consent">
             <input id="booking-consent" type="checkbox" />
             <span>
@@ -170,6 +192,7 @@
         <h2 id="confirmation-heading">Tu hora está reservada.</h2>
         <p class="lede">Guarda este código para consultar o cancelar tu reserva.</p>
         <p class="code" id="confirmation-code"></p>
+        <div id="recurrence-bookings" class="recurrence-bookings" hidden></div>
         <dl class="detail-list" id="confirmation-detail"></dl>
         <div class="actions">
           <a id="download-receipt" class="ghost" href="#" hidden>Descargar comprobante PDF</a>

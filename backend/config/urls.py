@@ -6,7 +6,7 @@ from django.contrib import admin
 from django.urls import include, path
 from django.views.static import serve
 from django.http import JsonResponse
-from django.db import connection
+from django.db import DatabaseError, connection
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
@@ -52,6 +52,7 @@ from apps.tenancy.views import (
     MyCompaniesView, PermissionGrantViewSet, ResendVerificationView,
     TenantContextViewSet, VerifyEmailView,
 )
+from apps.tenancy.import_views import TenantDataImportView
 from apps.workforce.views import (
     BlockedSlotViewSet, BranchClosureViewSet, BreakViewSet, TimeOffViewSet,
     WorkerProfileViewSet, WorkingHoursViewSet,
@@ -110,9 +111,12 @@ def health_check(request):
     db_ok = True
     try:
         connection.ensure_connection()
-    except Exception:
+    except DatabaseError:
         db_ok = False
-    return JsonResponse({"status": "ok" if db_ok else "error", "database": db_ok})
+    return JsonResponse(
+        {"status": "ok" if db_ok else "error", "database": db_ok},
+        status=200 if db_ok else 503,
+    )
 
 
 urlpatterns = [
@@ -132,6 +136,7 @@ urlpatterns = [
     path("api/v1/auth/resend-verification/", ResendVerificationView.as_view(), name="resend-verification"),
     path("api/v1/company/branding/", CompanyBrandingView.as_view(), name="company-branding"),
     path("api/v1/company/branding/logo/", CompanyLogoView.as_view(), name="company-branding-logo"),
+    path("api/v1/imports/<str:resource>/", TenantDataImportView.as_view(), name="tenant-data-import"),
     path("api/v1/public/legal/", PublicLegalView.as_view(), name="public-legal"),
     path("api/v1/legal/accept/", LegalAcceptView.as_view(), name="legal-accept"),
     path("api/v1/public/<slug:slug>/", PublicCompanyView.as_view(), name="public-company"),

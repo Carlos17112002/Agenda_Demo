@@ -155,6 +155,38 @@ h2 {
 .lookup-form .ghost { padding: 12px 18px; white-space: nowrap; }
 .lookup-error { grid-column: 1 / -1; margin: 0; }
 
+.recurrence-box {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--brand) 4%, var(--surface-2));
+}
+
+.recurrence-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.recurrence-fields[hidden] { display: none; }
+.recurrence-note { margin: 8px 0 0 28px; }
+
+.recurrence-bookings {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.recurrence-bookings h3 { margin-bottom: 10px; font-size: 15px; }
+.recurrence-code-list { display: grid; gap: 8px; padding: 0; list-style: none; }
+.recurrence-code-item { display: flex; justify-content: space-between; gap: 12px; }
+.recurrence-code-item strong { font-family: ui-monospace, monospace; letter-spacing: 0.08em; }
+.recurrence-bookings[hidden] { display: none; }
+
 .panel-head { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
 
 .panel-head h3 { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }

@@ -9,6 +9,7 @@ import { BrandingPage } from '../features/branding/BrandingPage';
 import { SucursalesPage } from '../features/branches/SucursalesPage';
 import { CustomersPage } from '../features/customers/CustomersPage';
 import { InventoryPage } from '../features/inventory/InventoryPage';
+import { BulkImportPage } from '../features/imports/BulkImportPage';
 import { MembersPage } from '../features/members/MembersPage';
 import { ServicesPage } from '../features/services/ServicesPage';
 import { SummaryPage } from '../features/summary/SummaryPage';
@@ -138,6 +139,14 @@ export const routeObjects: RouteObject[] = [
         element: (
           <RequirePermission permission="inventory.read">
             <InventoryPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'importar',
+        element: (
+          <RequirePermission permission="imports.write">
+            <BulkImportPage />
           </RequirePermission>
         ),
       },

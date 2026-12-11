@@ -29,6 +29,7 @@ from .serializers import (
 from .services import (
     InvalidBookingState,
     create_booking,
+    create_booking_series,
     public_reschedule_allowed,
     reschedule_booking,
     resolve_public_customer,
@@ -142,19 +143,34 @@ class PublicBookingCreateView(PublicBaseView):
                 company=company, first_name=data["first_name"], last_name=data.get("last_name", ""),
                 email=data["email"], phone=data.get("phone", ""),
             )
-            booking = create_booking(
-                company=company, branch=data["branch"], service=data["service"],
-                worker=data["worker"], customer=customer, start_at=data["start_at"],
-                source=Booking.Source.PUBLIC, actor=None, notes=data.get("notes", ""),
-            )
+            if "interval_weeks" in data:
+                _, bookings = create_booking_series(
+                    company=company, branch=data["branch"], service=data["service"],
+                    worker=data["worker"], customer=customer, start_at=data["start_at"],
+                    interval_weeks=data["interval_weeks"],
+                    occurrence_count=data["occurrence_count"],
+                    source=Booking.Source.PUBLIC, actor=None, notes=data.get("notes", ""),
+                )
+            else:
+                bookings = [create_booking(
+                    company=company, branch=data["branch"], service=data["service"],
+                    worker=data["worker"], customer=customer, start_at=data["start_at"],
+                    source=Booking.Source.PUBLIC, actor=None, notes=data.get("notes", ""),
+                )]
             from apps.legal.models import LegalAcceptance
             from apps.legal.services import record_acceptance
 
-            record_acceptance(
-                company=company, kind=LegalAcceptance.Kind.PUBLIC_BOOKING,
-                booking=booking, request=request,
-            )
-        return Response(PublicBookingSerializer(booking).data, status=status.HTTP_201_CREATED)
+            for booking in bookings:
+                record_acceptance(
+                    company=company, kind=LegalAcceptance.Kind.PUBLIC_BOOKING,
+                    booking=booking, request=request,
+                )
+        response_data = dict(PublicBookingSerializer(bookings[0]).data)
+        if len(bookings) > 1:
+            response_data["recurrence_bookings"] = PublicBookingSerializer(
+                bookings, many=True,
+            ).data
+        return Response(response_data, status=status.HTTP_201_CREATED)
 
 
 def find_public_booking(company, code):

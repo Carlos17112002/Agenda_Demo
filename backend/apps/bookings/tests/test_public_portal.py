@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.bookings.models import Booking
+from apps.bookings.models import Booking, BookingSeries
 from apps.catalog.models import Service
 from apps.customers.models import Customer
 from apps.notifications.models import Notification
@@ -124,6 +124,38 @@ class PublicPortalTests(BookingScenarioMixin, TestCase):
         self.assertEqual(
             self.public.get(self.url(f"bookings/{response.data['public_code'].lower()}/")).status_code, 200,
         )
+
+    def test_public_booking_can_create_a_weekly_series(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.public_booking(interval_weeks=1, occurrence_count=3)
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["recurrence_count"], 3)
+        self.assertEqual(response.data["recurrence_interval_weeks"], 1)
+        self.assertEqual(len(response.data["recurrence_bookings"]), 3)
+        self.assertEqual(
+            len({item["public_code"] for item in response.data["recurrence_bookings"]}),
+            3,
+        )
+        series = BookingSeries.objects.get()
+        occurrences = list(series.occurrences.order_by("recurrence_index"))
+        self.assertEqual(len(occurrences), 3)
+        self.assertEqual(
+            [booking.source for booking in occurrences],
+            [Booking.Source.PUBLIC] * 3,
+        )
+        self.assertEqual(
+            [booking.start_at for booking in occurrences],
+            [local_dt(self.day + timedelta(weeks=index), 10) for index in range(3)],
+        )
+        self.assertEqual(Notification.objects.filter(kind=Notification.Kind.BOOKING_CREATED).count(), 3)
+
+    def test_public_booking_requires_both_recurrence_fields(self):
+        response = self.public_booking(interval_weeks=1)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(BookingSeries.objects.count(), 0)
+        self.assertEqual(Booking.objects.count(), 0)
 
     def test_public_booking_receipt_downloads_pdf_with_confirmation_code(self):
         created = self.public_booking()

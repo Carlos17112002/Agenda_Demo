@@ -100,9 +100,22 @@ BILLING_FAKE_BASE_URL = os.getenv(
 ).strip().rstrip("/")
 EMAIL_BACKEND = os.getenv("DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "no-reply@agenda.local")
+EMAIL_HOST = os.getenv("DJANGO_EMAIL_HOST", "")
+EMAIL_PORT = int(os.getenv("DJANGO_EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.getenv("DJANGO_EMAIL_USE_TLS", "true").lower() == "true"
+EMAIL_USE_SSL = os.getenv("DJANGO_EMAIL_USE_SSL", "false").lower() == "true"
+EMAIL_HOST_USER = os.getenv("DJANGO_EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("DJANGO_EMAIL_HOST_PASSWORD", "")
+EMAIL_TIMEOUT = int(os.getenv("DJANGO_EMAIL_TIMEOUT", "10"))
 MOBILE_PUSH_PROVIDER = os.getenv("AGENDA_PUSH_PROVIDER", "console")
 MOBILE_PUSH_WEBHOOK_URL = os.getenv("AGENDA_PUSH_WEBHOOK_URL", "")
 MOBILE_PUSH_TOKEN = os.getenv("AGENDA_PUSH_TOKEN", "")
+WHATSAPP_ENABLED = os.getenv("AGENDA_WHATSAPP_ENABLED", "false").lower() == "true"
+WHATSAPP_PROVIDER = os.getenv("AGENDA_WHATSAPP_PROVIDER", "none").strip().lower()
+WHATSAPP_ACCESS_TOKEN = os.getenv("AGENDA_WHATSAPP_ACCESS_TOKEN", "").strip()
+WHATSAPP_PHONE_NUMBER_ID = os.getenv("AGENDA_WHATSAPP_PHONE_NUMBER_ID", "").strip()
+WHATSAPP_REMINDER_TEMPLATE = os.getenv("AGENDA_WHATSAPP_REMINDER_TEMPLATE", "").strip()
+WHATSAPP_TEMPLATE_LANGUAGE = os.getenv("AGENDA_WHATSAPP_TEMPLATE_LANGUAGE", "es").strip()
 CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOWED_ORIGINS = [
     origin for origin in os.getenv("DJANGO_CORS_ORIGINS", "").split(",") if origin
@@ -192,8 +205,19 @@ LOGGING = {
     },
 }
 
-if not DEBUG and EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
-    raise RuntimeError("Configura un backend de correo real antes de activar producción.")
+if not DEBUG:
+    if EMAIL_BACKEND in {
+        "django.core.mail.backends.console.EmailBackend",
+        "django.core.mail.backends.locmem.EmailBackend",
+    }:
+        raise RuntimeError("Configura un backend de correo real antes de activar producción.")
+    if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
+        if not EMAIL_HOST or not EMAIL_HOST_USER or not EMAIL_HOST_PASSWORD:
+            raise RuntimeError("Configura host y credenciales SMTP antes de activar producción.")
+        if EMAIL_USE_TLS and EMAIL_USE_SSL:
+            raise RuntimeError("SMTP no puede usar TLS y SSL simultáneamente.")
+    if DEFAULT_FROM_EMAIL.endswith("@agenda.local"):
+        raise RuntimeError("Configura DEFAULT_FROM_EMAIL con un remitente verificado.")
 
 if not DEBUG:
     if SECRET_KEY == "local-development-only-change-me":

@@ -8,7 +8,7 @@ services:
     rootDir: backend
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
     startCommand: python manage.py migrate --noinput && python manage.py bootstrap_superadmin && gunicorn config.wsgi:application --workers 2 --threads 4 --timeout 60 --access-logfile - --bind 0.0.0.0:$PORT
-    healthCheckPath: /admin/login/
+    healthCheckPath: /health/
     envVars:
       - key: DJANGO_DEBUG
         value: "false"
@@ -21,7 +21,19 @@ services:
       - key: DJANGO_CORS_ORIGINS
         value: https://agenda-demo-panel.onrender.com
       - key: DJANGO_EMAIL_BACKEND
-        value: django.core.mail.backends.locmem.EmailBackend
+        value: django.core.mail.backends.smtp.EmailBackend
+      - key: DJANGO_EMAIL_HOST
+        sync: false
+      - key: DJANGO_EMAIL_PORT
+        value: "587"
+      - key: DJANGO_EMAIL_USE_TLS
+        value: "true"
+      - key: DJANGO_EMAIL_HOST_USER
+        sync: false
+      - key: DJANGO_EMAIL_HOST_PASSWORD
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
       - key: AGENDA_WEB_BASE_URL
         value: https://agenda-demo-panel.onrender.com
       - key: BILLING_GATEWAY
@@ -46,6 +58,10 @@ services:
           property: connectionString
       - key: AGENDA_PUBLIC_BASE_URL
         value: https://agenda-demo-api.onrender.com
+      - key: AGENDA_WHATSAPP_ENABLED
+        value: "false"
+      - key: AGENDA_WHATSAPP_PROVIDER
+        value: none
       - key: AGENDA_SERVE_MEDIA
         value: "true"
       - key: AGENDA_SUPERADMIN_EMAIL

@@ -153,6 +153,8 @@ class PublicBookingCreateSerializer(serializers.Serializer):
     email = serializers.EmailField()
     phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
     notes = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    interval_weeks = serializers.IntegerField(min_value=1, max_value=4, required=False)
+    occurrence_count = serializers.IntegerField(min_value=2, max_value=13, required=False)
     consent = serializers.BooleanField(
         error_messages={
             "required": "Debes aceptar los términos y la política de privacidad."
@@ -170,6 +172,10 @@ class PublicBookingCreateSerializer(serializers.Serializer):
         company = self.context["company"]
         for field in ["branch", "service", "worker"]:
             _ensure_company(attrs[field], company, field)
+        if ("interval_weeks" in attrs) != ("occurrence_count" in attrs):
+            raise serializers.ValidationError(
+                "Para crear reservas recurrentes debes indicar frecuencia y cantidad de citas."
+            )
         return attrs
 
 
@@ -183,6 +189,12 @@ class PublicBookingSerializer(serializers.ModelSerializer):
     customer_first_name = serializers.CharField(source="customer.first_name", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     can_reschedule = serializers.SerializerMethodField()
+    recurrence_count = serializers.IntegerField(
+        source="recurrence_series.occurrence_count", read_only=True, allow_null=True,
+    )
+    recurrence_interval_weeks = serializers.IntegerField(
+        source="recurrence_series.interval_weeks", read_only=True, allow_null=True,
+    )
 
     class Meta:
         model = Booking
@@ -190,7 +202,7 @@ class PublicBookingSerializer(serializers.ModelSerializer):
             "public_code", "status", "status_display", "service_name", "worker_name",
             "branch", "branch_name", "branch_timezone", "service", "worker", "start_at",
             "end_at", "duration_minutes", "price", "customer_first_name", "can_reschedule",
-            "created_at",
+            "recurrence_count", "recurrence_interval_weeks", "created_at",
         ]
         read_only_fields = fields
 
