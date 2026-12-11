@@ -135,6 +135,26 @@ h2 {
   margin-bottom: 20px;
 }
 
+.lookup-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: end;
+  gap: 20px;
+}
+
+.lookup-copy .panel-head { margin-bottom: 8px; }
+.lookup-copy p { color: var(--muted); font-size: 14px; }
+
+.lookup-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.lookup-form .ghost { padding: 12px 18px; white-space: nowrap; }
+.lookup-error { grid-column: 1 / -1; margin: 0; }
+
 .panel-head { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
 
 .panel-head h3 { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
@@ -505,6 +525,8 @@ button:focus-visible {
 }
 
 @media (max-width: 640px) {
+  .lookup-panel, .lookup-form { grid-template-columns: 1fr; }
+  .lookup-form .ghost { width: 100%; }
   .shell { padding-top: 34px; }
   .panel { padding: 22px; }
   .brand { width: calc(100% - 28px); }

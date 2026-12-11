@@ -34,6 +34,9 @@ class PublicBookingPageTests(BookingScenarioMixin, TestCase):
         )
         self.assertContains(response, 'id="download-receipt"')
         self.assertContains(response, 'id="booking-app"')
+        self.assertContains(response, 'id="booking-lookup-form"')
+        self.assertContains(response, 'id="booking-code-input"')
+        self.assertContains(response, 'id="booking-lookup-error"')
         self.assertContains(response, "Corte")
 
     def test_page_hides_unavailable_companies(self):

@@ -15,6 +15,10 @@
   const $ = (id) => document.getElementById(id);
   const bookingView = $('booking-view');
   const confirmationView = $('confirmation-view');
+  const bookingLookupForm = $('booking-lookup-form');
+  const bookingCodeInput = $('booking-code-input');
+  const bookingLookupSubmit = $('booking-lookup-submit');
+  const bookingLookupError = $('booking-lookup-error');
   const serviceList = $('service-list');
   const branchSelect = $('branch-select');
   const workerSelect = $('worker-select');
@@ -468,19 +472,32 @@
       showConfirmation(data);
       if (openReschedule && data.can_reschedule) openReschedulePanel();
     } catch (error) {
-      bookingView.hidden = true;
-      confirmationView.hidden = false;
-      confirmationStatus.textContent = 'Reserva no encontrada';
-      confirmationStatus.classList.add('is-cancelled');
-      confirmationHeading.textContent = 'No pudimos cargar esa reserva.';
-      confirmationCode.textContent = code;
-      clear(confirmationDetail);
-      cancelButton.hidden = true;
-      rescheduleButton.hidden = true;
-      hideReschedulePanel();
-      showError(cancelError, error.message);
+      bookingView.hidden = false;
+      confirmationView.hidden = true;
+      bookingCodeInput.value = code;
+      showError(bookingLookupError, error.message);
+      bookingCodeInput.focus();
     }
   }
+
+  bookingLookupForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const code = bookingCodeInput.value.trim().toUpperCase();
+    if (!code) {
+      showError(bookingLookupError, 'Ingresa tu código de reserva.');
+      bookingCodeInput.focus();
+      return;
+    }
+
+    showError(bookingLookupError, '');
+    bookingLookupSubmit.disabled = true;
+    bookingLookupSubmit.textContent = 'Buscando…';
+    await loadReservation(code);
+    bookingLookupSubmit.disabled = false;
+    bookingLookupSubmit.textContent = 'Consultar reserva';
+  });
+
+  bookingCodeInput.addEventListener('input', () => showError(bookingLookupError, ''));
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -632,6 +649,7 @@
 
   const initialCode = String(root.dataset.initialCode || '').trim();
   if (initialCode) {
+    bookingCodeInput.value = initialCode;
     const wantsReschedule = new URLSearchParams(window.location.search).get('reagendar') === '1';
     loadReservation(initialCode, wantsReschedule);
   }

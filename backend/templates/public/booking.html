@@ -59,6 +59,32 @@
         <p class="lede">Te enviaremos la confirmación por correo. Puedes cancelar o reagendar en línea con tu código de reserva.</p>
       </div>
 
+      <section class="panel lookup-panel" aria-labelledby="booking-lookup-heading">
+        <div class="lookup-copy">
+          <div class="panel-head">
+            <h3 id="booking-lookup-heading">¿Ya tienes una reserva?</h3>
+          </div>
+          <p>Ingresa tu código para revisar los detalles, descargar el comprobante o gestionar tu hora.</p>
+        </div>
+        <form id="booking-lookup-form" class="lookup-form">
+          <label class="field" for="booking-code-input">
+            <span>Código de reserva</span>
+            <input
+              id="booking-code-input"
+              name="booking_code"
+              type="text"
+              autocomplete="off"
+              autocapitalize="characters"
+              maxlength="16"
+              placeholder="Ej.: A7BC2D4EFG"
+              required
+            >
+          </label>
+          <button id="booking-lookup-submit" class="ghost" type="submit">Consultar reserva</button>
+        </form>
+        <div id="booking-lookup-error" class="alert lookup-error" role="alert" hidden></div>
+      </section>
+
       <div id="load-error" class="alert" role="alert" hidden></div>
 
       <section class="panel" aria-labelledby="service-heading">
