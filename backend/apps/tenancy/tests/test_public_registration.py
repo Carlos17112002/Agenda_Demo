@@ -53,6 +53,14 @@ class PublicRegistrationTests(TestCase):
         self.assertTrue(AuditEvent.objects.filter(company=company,
             action="company.registered").exists())
 
+    @override_settings(EMAIL_DELIVERY_DISABLED=True)
+    def test_registration_is_explicitly_unavailable_when_email_is_disabled(self):
+        response = self.register()
+
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(Company.objects.filter(name="Barbería Central").exists())
+        self.assertEqual(len(mail.outbox), 0)
+
     def test_duplicate_name_gets_numeric_slug_suffix(self):
         self.register()
         self.register(email="otro@example.com")

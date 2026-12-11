@@ -21,19 +21,9 @@ services:
       - key: DJANGO_CORS_ORIGINS
         value: https://agenda-demo-panel.onrender.com
       - key: DJANGO_EMAIL_BACKEND
-        value: django.core.mail.backends.smtp.EmailBackend
-      - key: DJANGO_EMAIL_HOST
-        sync: false
-      - key: DJANGO_EMAIL_PORT
-        value: "587"
-      - key: DJANGO_EMAIL_USE_TLS
+        value: django.core.mail.backends.locmem.EmailBackend
+      - key: DJANGO_EMAIL_ALLOW_DISABLED
         value: "true"
-      - key: DJANGO_EMAIL_HOST_USER
-        sync: false
-      - key: DJANGO_EMAIL_HOST_PASSWORD
-        sync: false
-      - key: DEFAULT_FROM_EMAIL
-        sync: false
       - key: AGENDA_WEB_BASE_URL
         value: https://agenda-demo-panel.onrender.com
       - key: BILLING_GATEWAY

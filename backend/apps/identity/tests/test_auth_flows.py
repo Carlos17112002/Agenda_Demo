@@ -24,6 +24,13 @@ class AuthenticationFlowTests(TestCase):
         self.assertEqual(existing.data, missing.data)
         self.assertEqual(len(mail.outbox), 1)
 
+    @override_settings(EMAIL_DELIVERY_DISABLED=True)
+    def test_password_reset_is_unavailable_when_email_is_disabled(self):
+        response = self._request_reset(self.user.email)
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(len(mail.outbox), 0)
+
     def test_password_reset_token_is_single_use_and_revokes_old_sessions(self):
         old_refresh = str(RefreshToken.for_user(self.user))
         old_access = str(RefreshToken(old_refresh).access_token)

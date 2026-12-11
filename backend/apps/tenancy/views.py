@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from django.conf import settings
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
@@ -138,6 +139,11 @@ class CompanyRegistrationView(viewsets.ViewSet):
     throttle_classes = [RegistrationRateThrottle]
 
     def create(self, request):
+        if settings.EMAIL_DELIVERY_DISABLED:
+            return Response(
+                {"detail": "El registro está temporalmente deshabilitado porque el correo no está configurado."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         serializer = CompanyRegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         company, user = serializer.save()
@@ -181,6 +187,11 @@ class ResendVerificationView(APIView):
     throttle_classes = [ResendVerificationRateThrottle]
 
     def post(self, request):
+        if settings.EMAIL_DELIVERY_DISABLED:
+            return Response(
+                {"detail": "El envío de verificación está temporalmente deshabilitado."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         serializer = ResendVerificationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save()

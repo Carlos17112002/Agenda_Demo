@@ -17,7 +17,9 @@
 
 Render debe comprobar `GET /health/`. Un `200` indica que la aplicación puede acceder a la base de datos; un `503` indica que la dependencia no está disponible. Este endpoint no sustituye métricas, alertas ni una comprobación sintética de los flujos de negocio.
 
-En producción se rechazan los backends de correo `console` y `locmem`. Para SMTP se deben configurar `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_USE_TLS`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD` y `DEFAULT_FROM_EMAIL` con credenciales y remitente verificado del proveedor. Mantén las credenciales en el gestor de secretos del hosting, nunca en el repositorio. La configuración de Render requiere esos valores antes de iniciar la API.
+El modo temporal sin correo requiere `DJANGO_EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend` y `DJANGO_EMAIL_ALLOW_DISABLED=true`. La API arranca en estado `degraded`, informa `email_delivery: disabled` en `/health/`, no encola notificaciones y bloquea registro y recuperación de contraseña con `503`. No se envían correos de verificación, reservas ni facturación; activa este modo solo temporalmente.
+
+Para habilitar SMTP, cambia el backend a `django.core.mail.backends.smtp.EmailBackend`, configura `DJANGO_EMAIL_ALLOW_DISABLED=false` y proporciona `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_USE_TLS`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD` y `DEFAULT_FROM_EMAIL` con credenciales y remitente verificado del proveedor. Mantén las credenciales en el gestor de secretos del hosting, nunca en el repositorio. Si Render no sincroniza automáticamente el Blueprint, actualiza esas variables manualmente en el servicio.
 
 ## WhatsApp
 

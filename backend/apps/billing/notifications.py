@@ -13,6 +13,9 @@ def _owner_email(company):
 
 
 def _send(company, subject, lines):
+    if settings.EMAIL_DELIVERY_DISABLED:
+        logger.warning("Correo de facturación omitido: envío deshabilitado.")
+        return False
     recipient = _owner_email(company)
     if not recipient:
         return False

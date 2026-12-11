@@ -86,6 +86,8 @@ def deliver_notification(notification_id):
 
 def queue_booking_notification(booking, kind):
     """Persist an email record and send it only after the surrounding transaction commits."""
+    if settings.EMAIL_DELIVERY_DISABLED:
+        return None
     recipient = (booking.customer.email or "").strip()
     if not recipient:
         return None

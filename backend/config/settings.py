@@ -1,4 +1,5 @@
 """Django settings for the AGENDA SaaS API."""
+import logging
 import os
 from pathlib import Path
 
@@ -100,6 +101,8 @@ BILLING_FAKE_BASE_URL = os.getenv(
 ).strip().rstrip("/")
 EMAIL_BACKEND = os.getenv("DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "no-reply@agenda.local")
+EMAIL_ALLOW_DISABLED = os.getenv("DJANGO_EMAIL_ALLOW_DISABLED", "false").lower() == "true"
+EMAIL_DELIVERY_DISABLED = EMAIL_BACKEND == "django.core.mail.backends.locmem.EmailBackend"
 EMAIL_HOST = os.getenv("DJANGO_EMAIL_HOST", "")
 EMAIL_PORT = int(os.getenv("DJANGO_EMAIL_PORT", "587"))
 EMAIL_USE_TLS = os.getenv("DJANGO_EMAIL_USE_TLS", "true").lower() == "true"
@@ -206,18 +209,28 @@ LOGGING = {
 }
 
 if not DEBUG:
-    if EMAIL_BACKEND in {
-        "django.core.mail.backends.console.EmailBackend",
-        "django.core.mail.backends.locmem.EmailBackend",
-    }:
+    if EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
         raise RuntimeError("Configura un backend de correo real antes de activar producción.")
+    if EMAIL_DELIVERY_DISABLED and not EMAIL_ALLOW_DISABLED:
+        raise RuntimeError(
+            "El correo está deshabilitado. Configura SMTP o habilita temporalmente "
+            "DJANGO_EMAIL_ALLOW_DISABLED=true."
+        )
+    if EMAIL_ALLOW_DISABLED and not EMAIL_DELIVERY_DISABLED:
+        raise RuntimeError(
+            "DJANGO_EMAIL_ALLOW_DISABLED=true requiere el backend locmem."
+        )
     if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
         if not EMAIL_HOST or not EMAIL_HOST_USER or not EMAIL_HOST_PASSWORD:
             raise RuntimeError("Configura host y credenciales SMTP antes de activar producción.")
         if EMAIL_USE_TLS and EMAIL_USE_SSL:
             raise RuntimeError("SMTP no puede usar TLS y SSL simultáneamente.")
-    if DEFAULT_FROM_EMAIL.endswith("@agenda.local"):
+    if not EMAIL_DELIVERY_DISABLED and DEFAULT_FROM_EMAIL.endswith("@agenda.local"):
         raise RuntimeError("Configura DEFAULT_FROM_EMAIL con un remitente verificado.")
+    if EMAIL_DELIVERY_DISABLED:
+        logging.getLogger("agenda").warning(
+            "email_delivery_disabled: registration, password reset and email notifications are unavailable"
+        )
 
 if not DEBUG:
     if SECRET_KEY == "local-development-only-change-me":

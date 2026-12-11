@@ -98,6 +98,11 @@ class PasswordResetRequestView(APIView):
     authentication_classes = []
     throttle_classes = [PasswordResetRateThrottle]
     def post(self, request):
+        if settings.EMAIL_DELIVERY_DISABLED:
+            return Response(
+                {"detail": "La recuperación de contraseña está temporalmente deshabilitada porque el correo no está configurado."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         serializer = PasswordResetRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = User.objects.filter(email__iexact=serializer.validated_data["email"], is_active=True).first()

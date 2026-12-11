@@ -8,6 +8,7 @@ from django.utils import timezone
 from apps.bookings.models import Booking
 from apps.bookings.tests.utils import BookingScenarioMixin
 from apps.notifications.models import Notification
+from apps.notifications.services import queue_booking_notification
 
 
 @override_settings(PUBLIC_BASE_URL="https://agenda.test")
@@ -81,6 +82,18 @@ class BookingReminderTests(BookingScenarioMixin, TestCase):
 
         self.run_command()
 
+        self.assertEqual(self.reminders().count(), 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+    @override_settings(EMAIL_DELIVERY_DISABLED=True)
+    def test_booking_notifications_are_not_queued_when_email_is_disabled(self):
+        booking = self.make_booking(email="luis@example.com")
+
+        notification = queue_booking_notification(
+            booking, Notification.Kind.BOOKING_REMINDER,
+        )
+
+        self.assertIsNone(notification)
         self.assertEqual(self.reminders().count(), 0)
         self.assertEqual(len(mail.outbox), 0)
 

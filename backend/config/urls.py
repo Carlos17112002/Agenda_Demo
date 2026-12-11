@@ -113,8 +113,20 @@ def health_check(request):
         connection.ensure_connection()
     except DatabaseError:
         db_ok = False
+    email_delivery = (
+        "disabled" if settings.EMAIL_DELIVERY_DISABLED
+        else "development"
+        if settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend"
+        else "configured"
+    )
+    if not db_ok:
+        overall_status = "error"
+    elif email_delivery == "disabled":
+        overall_status = "degraded"
+    else:
+        overall_status = "ok"
     return JsonResponse(
-        {"status": "ok" if db_ok else "error", "database": db_ok},
+        {"status": overall_status, "database": db_ok, "email_delivery": email_delivery},
         status=200 if db_ok else 503,
     )
 
