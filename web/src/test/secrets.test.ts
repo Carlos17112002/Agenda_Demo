@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = join(process.cwd(), 'src');
-const ALLOWED = new Set(['VITE_API_BASE_URL', 'VITE_MOBILE_APK_URL']);
+const ALLOWED = new Set(['VITE_API_BASE_URL', 'VITE_MOBILE_APK_URL', 'VITE_MOBILE_IOS_URL']);
 const SENSITIVE = /VITE_[A-Z0-9_]*(SECRET|TOKEN|PASSWORD|PRIVATE|KEY)/;
 
 function walk(dir: string, files: string[] = []): string[] {

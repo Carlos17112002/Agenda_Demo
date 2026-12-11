@@ -62,10 +62,7 @@ describe('AppLayout', () => {
       'href',
       '/cambiar-clave',
     );
-    expect(screen.getByRole('link', { name: 'Descargar app Android' })).toHaveAttribute(
-      'href',
-      'https://github.com/Carlos17112002/Agenda_Demo/releases/latest/download/agenda-1.0.0.apk',
-    );
+    expect(screen.getByRole('button', { name: 'Descargar app' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Facturación' })).toHaveAttribute(
       'href',
       '/facturacion',
@@ -83,6 +80,19 @@ describe('AppLayout', () => {
     });
     renderLayout(makeAuthValue({ bootstrap }));
     expect(screen.getByText(/pago pendiente/i)).toBeInTheDocument();
+  });
+
+  test('abre el selector de plataforma con Android disponible e iOS próximo', async () => {
+    renderLayout();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Descargar app' }));
+
+    expect(screen.getByRole('dialog', { name: 'Descarga la app de AGENDA' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Android Descargar APK/ })).toHaveAttribute(
+      'href',
+      'https://github.com/Carlos17112002/Agenda_Demo/releases/latest/download/agenda-1.0.0.apk',
+    );
+    expect(screen.getByText('Próximamente en App Store')).toBeInTheDocument();
   });
 
   test('permite cambiar de empresa', async () => {

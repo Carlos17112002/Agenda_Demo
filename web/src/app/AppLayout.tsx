@@ -5,10 +5,11 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Button } from '../components/ui/Button';
+import { Dialog } from '../components/ui/Dialog';
 import { ErrorBanner } from '../components/ui/ErrorBanner';
 import { useConsent } from '../consent/ConsentProvider';
 import { GettingStartedGuide } from '../features/onboarding/GettingStartedGuide';
-import { MOBILE_APP_URL } from '../lib/mobileApp';
+import { MOBILE_APP_URL, MOBILE_IOS_URL } from '../lib/mobileApp';
 import { firstAllowedPath, NAV_ITEMS, visibleNav } from '../lib/permissions';
 import { useOnlineStatus } from '../lib/useOnlineStatus';
 import { useTheme } from '../theme/ThemeProvider';
@@ -40,6 +41,7 @@ export function AppLayout() {
   const { openPreferences } = useConsent();
   const [refreshing, setRefreshing] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [mobileDownloadOpen, setMobileDownloadOpen] = useState(false);
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const isOwner = bootstrap?.membership.role === 'owner';
   const nav = visibleNav(can, hasFeature, NAV_ITEMS, isOwner);
@@ -144,14 +146,13 @@ export function AppLayout() {
               Facturación
             </NavLink>
           ) : null}
-          <a
-            href={MOBILE_APP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-1 block px-1 text-xs font-semibold text-brand hover:underline"
+          <button
+            type="button"
+            onClick={() => setMobileDownloadOpen(true)}
+            className="mt-1 block px-1 text-left text-xs font-semibold text-brand hover:underline"
           >
-            Descargar app Android
-          </a>
+            Descargar app
+          </button>
           <NavLink
             to="/legal/terminos"
             className="mt-1 block px-1 text-xs font-semibold text-brand hover:underline"
@@ -252,6 +253,43 @@ export function AppLayout() {
           <Outlet />
         </main>
       </div>
+      <Dialog
+        open={mobileDownloadOpen}
+        onOpenChange={setMobileDownloadOpen}
+        title="Descarga la app de AGENDA"
+        description="Elige la versión para tu dispositivo."
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <a
+            href={MOBILE_APP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-control border border-line bg-surface p-4 transition hover:border-brand hover:shadow-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <span className="block font-semibold text-ink">Android</span>
+            <span className="mt-1 block text-sm text-muted">Descargar APK</span>
+          </a>
+          {MOBILE_IOS_URL ? (
+            <a
+              href={MOBILE_IOS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-control border border-line bg-surface p-4 transition hover:border-brand hover:shadow-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              <span className="block font-semibold text-ink">iPhone y iPad</span>
+              <span className="mt-1 block text-sm text-muted">Ver en App Store</span>
+            </a>
+          ) : (
+            <div
+              aria-disabled="true"
+              className="rounded-control border border-line bg-surface/60 p-4"
+            >
+              <span className="block font-semibold text-ink">iPhone y iPad</span>
+              <span className="mt-1 block text-sm text-muted">Próximamente en App Store</span>
+            </div>
+          )}
+        </div>
+      </Dialog>
     </div>
   );
 }
