@@ -1,17 +1,21 @@
+from django.db import transaction
 from django.db.models import TextField
 from django.db.models.functions import Cast
+from django.utils import timezone
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
+from apps.audit.services import record_event
+from apps.billing.gating import enforce_tenant_billing
 from apps.bookings.models import Booking
 from apps.sales.models import Sale
 from apps.tenancy.api import TenantModelViewSet
 from apps.tenancy.models import Branch
 from apps.tenancy.permissions import has_tenant_permission
-from apps.billing.gating import enforce_tenant_billing
-from .models import Customer
-from .serializers import CustomerSerializer
+
+from .models import Customer, CustomerMedicalRecord
+from .serializers import CustomerMedicalRecordSerializer, CustomerSerializer
 
 
 class CustomerViewSet(TenantModelViewSet):
@@ -37,6 +41,15 @@ class CustomerViewSet(TenantModelViewSet):
                 tags_text__icontains=f'"{tag}"',
             )
         return queryset
+
+    def get_required_tenant_permission(self):
+        if self.action == "medical_record":
+            return (
+                "customers.medical.read"
+                if self.request.method == "GET"
+                else "customers.medical.write"
+            )
+        return super().get_required_tenant_permission()
 
     @staticmethod
     def _module_enabled(tenant, permission):
@@ -115,3 +128,62 @@ class CustomerViewSet(TenantModelViewSet):
         )
         events = events[:50]
         return Response({"events": events, "count": len(events)})
+
+    @action(detail=True, methods=["get", "put", "patch"], url_path="medical-record")
+    def medical_record(self, request, pk=None):
+        customer = self.get_object()
+        record = CustomerMedicalRecord.objects.filter(
+            company=customer.company, customer=customer,
+        ).first()
+
+        if request.method == "GET":
+            if record:
+                record_event(
+                    company=customer.company, actor=request.user,
+                    action="customer.medical_record_viewed", instance=record,
+                )
+                return Response(CustomerMedicalRecordSerializer(record).data)
+            return Response({
+                "id": None, "allergies": "", "relevant_history": "", "notes": "",
+                "consented": False, "consent_version": "", "consented_at": None,
+                "updated_at": None,
+            })
+
+        serializer = CustomerMedicalRecordSerializer(
+            record, data=request.data, partial=request.method == "PATCH",
+        )
+        serializer.is_valid(raise_exception=True)
+        consent_given = serializer.validated_data.get(
+            "consent_given", bool(record and record.consented),
+        )
+        with transaction.atomic():
+            if record is None:
+                record = serializer.save(
+                    company=customer.company,
+                    customer=customer,
+                    consent_version="medical-v1",
+                    consented_at=timezone.now(),
+                    consented_by=request.user,
+                    updated_by=request.user,
+                )
+                action_name = "customer.medical_record_created"
+            else:
+                was_consented = record.consented
+                serializer.instance = record
+                record = serializer.save(updated_by=request.user)
+                if not consent_given:
+                    action_name = "customer.medical_consent_revoked"
+                else:
+                    if not was_consented:
+                        record.consented_by = request.user
+                        record.consented_at = timezone.now()
+                        record.consent_version = "medical-v1"
+                        record.save(update_fields=[
+                            "consented_by", "consented_at", "consent_version", "updated_at",
+                        ])
+                    action_name = "customer.medical_record_updated"
+            record_event(
+                company=customer.company, actor=request.user,
+                action=action_name, instance=record,
+            )
+        return Response(CustomerMedicalRecordSerializer(record).data)

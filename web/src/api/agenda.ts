@@ -101,6 +101,14 @@ export type RescheduleInput = {
 };
 
 export type BookingAction = 'confirm' | 'cancel' | 'complete' | 'no-show';
+export type BookingSurveyLink = {
+  token: UUID;
+  url: string;
+  expires_at: ISODateTime;
+  submitted: boolean;
+  rating: number | null;
+  comment: string;
+};
 
 export function createAgendaApi(client: ApiClient) {
   return {
@@ -126,6 +134,9 @@ export function createAgendaApi(client: ApiClient) {
 
     transitionBooking: (id: UUID, action: BookingAction, reason = '') =>
       client.post<Booking>(`/api/v1/bookings/${id}/${action}/`, reason ? { reason } : {}),
+
+    bookingSurvey: (id: UUID) =>
+      client.get<BookingSurveyLink>(`/api/v1/bookings/${id}/survey/`),
 
     updateNotes: (id: UUID, notes: string) =>
       client.patch<Booking>(`/api/v1/bookings/${id}/`, { notes }),

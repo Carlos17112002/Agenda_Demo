@@ -178,6 +178,81 @@ class Sale(TenantScopedModel):
         }
 
 
+class CommissionRate(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    worker = models.ForeignKey(
+        "workforce.WorkerProfile", on_delete=models.PROTECT, related_name="commission_rates",
+    )
+    service = models.ForeignKey(
+        "catalog.Service", on_delete=models.PROTECT, related_name="commission_rates",
+    )
+    percentage = models.DecimalField(max_digits=5, decimal_places=2)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "worker", "service"],
+                name="unique_worker_service_commission_rate",
+            ),
+            models.CheckConstraint(
+                condition=Q(percentage__gte=0, percentage__lte=100),
+                name="commission_percentage_valid",
+            ),
+        ]
+
+
+class BookingCommission(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    booking = models.OneToOneField(
+        "bookings.Booking", on_delete=models.PROTECT, related_name="commission",
+    )
+    worker = models.ForeignKey(
+        "workforce.WorkerProfile", on_delete=models.PROTECT, related_name="booking_commissions",
+    )
+    service = models.ForeignKey(
+        "catalog.Service", on_delete=models.PROTECT, related_name="booking_commissions",
+    )
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name="booking_commissions")
+    percentage = models.DecimalField(max_digits=5, decimal_places=2)
+    base_amount = models.DecimalField(max_digits=14, decimal_places=2)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    accrued_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["company", "branch", "accrued_at"]),
+            models.Index(fields=["company", "worker", "accrued_at"]),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(percentage__gte=0, percentage__lte=100),
+                name="booking_commission_percentage_valid",
+            ),
+            models.CheckConstraint(condition=Q(amount__gte=0), name="booking_commission_amount_nonnegative"),
+        ]
+
+
+class CommissionReversal(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    commission = models.ForeignKey(
+        BookingCommission, on_delete=models.PROTECT, related_name="reversals",
+    )
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    reason = models.CharField(max_length=240)
+    actor = models.ForeignKey(
+        "identity.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="commission_reversals",
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [models.Index(fields=["company", "created_at"])]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="commission_reversal_amount_positive"),
+        ]
+
+
 class SaleLine(TenantScopedModel):
     class Kind(models.TextChoices):
         PRODUCT = "product", "Producto"

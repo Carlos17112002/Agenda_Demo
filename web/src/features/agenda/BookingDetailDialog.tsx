@@ -45,6 +45,8 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
   const [rescheduleReason, setRescheduleReason] = useState('');
   const [rescheduleSlot, setRescheduleSlot] = useState<string | null>(null);
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+  const [surveyLink, setSurveyLink] = useState('');
+  const [surveyError, setSurveyError] = useState('');
 
   useEffect(() => {
     if (!booking) return;
@@ -60,6 +62,8 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
     setRescheduleReason('');
     setRescheduleSlot(null);
     setRescheduleError(null);
+    setSurveyLink('');
+    setSurveyError('');
   }, [booking, timezone]);
 
   const workersQuery = useQuery({
@@ -129,6 +133,24 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
       setActionError(messageOf(error, 'No se pudieron guardar las notas.'));
     } finally {
       setBusyAction(null);
+    }
+  }
+
+  async function loadSurveyLink() {
+    setSurveyError('');
+    try {
+      const survey = await agendaApi.bookingSurvey(booking!.id);
+      setSurveyLink(survey.url);
+    } catch (error) {
+      setSurveyError(messageOf(error, 'No se pudo obtener el enlace de la encuesta.'));
+    }
+  }
+
+  async function copySurveyLink() {
+    try {
+      await navigator.clipboard.writeText(surveyLink);
+    } catch {
+      setSurveyError('No se pudo copiar automáticamente. Selecciona y copia el enlace mostrado.');
     }
   }
 
@@ -232,6 +254,29 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
             ? 'semana'
             : `${booking.recurrence_interval_weeks} semanas`}.
         </p>
+      ) : null}
+
+      {booking.status === 'completed' ? (
+        <section className="mt-4 rounded-lg border border-line bg-surface p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-ink">Encuesta post-cita</h3>
+              <p className="text-xs text-muted">El enlace vence a los 30 días y acepta una respuesta.</p>
+            </div>
+            <Button variant="secondary" onClick={() => void loadSurveyLink()}>
+              Obtener enlace
+            </Button>
+          </div>
+          {surveyError ? <ErrorBanner message={surveyError} /> : null}
+          {surveyLink ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <a className="break-all text-sm text-brand underline" href={surveyLink} target="_blank" rel="noreferrer">
+                {surveyLink}
+              </a>
+              <Button variant="ghost" onClick={() => void copySurveyLink()}>Copiar</Button>
+            </div>
+          ) : null}
+        </section>
       ) : null}
 
       {canWrite ? (

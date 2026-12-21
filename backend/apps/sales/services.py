@@ -8,13 +8,28 @@ from rest_framework.exceptions import APIException, ValidationError
 
 from apps.audit.services import record_event
 from apps.inventory.models import (
-    CustomerReturn, CustomerReturnLine, InventoryMovement, StockSerial,
+    CustomerReturn,
+    CustomerReturnLine,
+    InventoryMovement,
+    StockSerial,
 )
 from apps.inventory.services import (
-    NeedsSerials, ensure_variant, record_consumption, record_movement,
+    NeedsSerials,
+    ensure_variant,
+    record_consumption,
+    record_movement,
 )
 
-from .models import CashSession, Expense, PaymentRecord, Sale, SaleLine
+from .models import (
+    BookingCommission,
+    CashSession,
+    CommissionRate,
+    CommissionReversal,
+    Expense,
+    PaymentRecord,
+    Sale,
+    SaleLine,
+)
 
 
 class SalesError(APIException):
@@ -35,6 +50,58 @@ class InvalidCashState(SalesError):
 
 def _decimal(value):
     return Decimal(str(value))
+
+
+def accrue_booking_commission(*, booking, actor=None):
+    rate = CommissionRate.objects.select_for_update().filter(
+        company=booking.company, worker=booking.worker, service=booking.service, active=True,
+    ).first()
+    if rate is None:
+        return None
+    amount = (booking.price * rate.percentage / Decimal("100")).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP,
+    )
+    commission, created = BookingCommission.objects.get_or_create(
+        company=booking.company,
+        booking=booking,
+        defaults={
+            "worker": booking.worker, "service": booking.service, "branch": booking.branch,
+            "percentage": rate.percentage, "base_amount": booking.price, "amount": amount,
+        },
+    )
+    if created:
+        record_event(
+            company=booking.company, actor=actor, action="commission.accrued",
+            instance=commission,
+            metadata={"booking_id": str(booking.id), "amount": str(amount)},
+        )
+    return commission
+
+
+def reverse_booking_commission(*, commission, reason, amount=None, actor=None):
+    reason = str(reason or "").strip()
+    if not reason:
+        raise ValidationError({"reason": "Indica el motivo del reverso."})
+    with transaction.atomic():
+        current = BookingCommission.objects.select_for_update().get(pk=commission.pk)
+        already_reversed = sum(
+            current.reversals.values_list("amount", flat=True), Decimal("0"),
+        )
+        remaining = current.amount - already_reversed
+        amount = remaining if amount is None else _decimal(amount)
+        if amount <= 0 or amount > remaining:
+            raise ValidationError({"amount": f"El monto debe ser mayor que cero y no superar {remaining:.2f}."})
+        reversal = CommissionReversal.objects.create(
+            company=current.company, commission=current, amount=amount,
+            reason=reason[:240],
+            actor=actor if getattr(actor, "is_authenticated", False) else None,
+        )
+        record_event(
+            company=current.company, actor=actor, action="commission.reversed",
+            instance=reversal,
+            metadata={"commission_id": str(current.id), "amount": str(amount), "reason": reason},
+        )
+    return reversal
 
 
 def _ensure_company(value, company, field):

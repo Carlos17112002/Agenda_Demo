@@ -1,8 +1,8 @@
+import csv
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
-import csv
 
 from django.db.models import DecimalField, F, OuterRef, Q, Subquery, Sum, UUIDField, Value
 from django.db.models.functions import Coalesce
@@ -20,31 +20,76 @@ from rest_framework.viewsets import GenericViewSet
 from apps.audit.services import record_event
 from apps.tenancy.api import TenantModelViewSet
 from apps.tenancy.authentication import resolve_tenant
+from apps.tenancy.models import Branch
 from apps.tenancy.permissions import HasTenantContext, HasTenantPermission
 
-from .files import COMPANY_STORAGE_LIMIT_BYTES, sanitize_filename, storage_usage
 from .exports import build_rotation_excel, build_rotation_pdf
+from .files import COMPANY_STORAGE_LIMIT_BYTES, sanitize_filename, storage_usage
 from .models import (
-    Category, Document, InventoryMovement, Product, ProductVariant, PurchaseLine, PurchaseOrder,
+    Category,
+    Document,
+    InventoryMovement,
+    Product,
+    ProductVariant,
+    PurchaseLine,
+    PurchaseOrder,
     ServiceRecipeItem,
-    StockBalance, StockBatch, StockSerial, Stocktake, Supplier, SupplierPayment,
-    SupplierReturnLine, Transfer, TransferLine, Warehouse,
+    StockBalance,
+    StockBatch,
+    StockSerial,
+    Stocktake,
+    Supplier,
+    SupplierPayment,
+    SupplierReturnLine,
+    Transfer,
+    TransferLine,
+    Warehouse,
 )
 from .serializers import (
-    AssetPhotoSerializer, CancelSerializer, CategorySerializer, DocumentSerializer,
-    DocumentUploadSerializer, InventoryMovementSerializer, ManualMovementSerializer,
-    ProductSerializer, ProductVariantSerializer, ServiceRecipeItemSerializer, PurchaseOrderSerializer,
-    PurchaseOrderWriteSerializer, PurchaseReceiveSerializer, StockBalanceSerializer,
-    StockBatchSerializer, StockSerialSerializer, StocktakeSerializer, StocktakeWriteSerializer,
-    SupplierPaymentInputSerializer, SupplierPaymentSerializer, SupplierReturnInputSerializer,
-    SupplierReturnSerializer, SupplierSerializer,
-    TransferReceiveSerializer, TransferSerializer, TransferWriteSerializer, WarehouseSerializer,
+    AssetPhotoSerializer,
+    CancelSerializer,
+    CategorySerializer,
+    DocumentSerializer,
+    DocumentUploadSerializer,
+    InventoryMovementSerializer,
+    ManualMovementSerializer,
+    ProductSerializer,
+    ProductVariantSerializer,
+    PurchaseOrderSerializer,
+    PurchaseOrderWriteSerializer,
+    PurchaseReceiveSerializer,
+    ServiceRecipeItemSerializer,
+    StockBalanceSerializer,
+    StockBatchSerializer,
+    StockSerialSerializer,
+    StocktakeSerializer,
+    StocktakeWriteSerializer,
+    SupplierPaymentInputSerializer,
+    SupplierPaymentSerializer,
+    SupplierReturnInputSerializer,
+    SupplierReturnSerializer,
+    SupplierSerializer,
+    TransferReceiveSerializer,
+    TransferSerializer,
+    TransferWriteSerializer,
+    WarehouseSerializer,
 )
 from .services import (
-    approve_transfer, cancel_purchase_order, cancel_stocktake, cancel_transfer,
-    complete_stocktake, create_manual_movement, create_purchase_order,
-    create_stocktake, create_transfer, dispatch_transfer, receive_purchase_order,
-    receive_transfer, record_supplier_payment, request_transfer, return_purchase_order,
+    approve_transfer,
+    cancel_purchase_order,
+    cancel_stocktake,
+    cancel_transfer,
+    complete_stocktake,
+    create_manual_movement,
+    create_purchase_order,
+    create_stocktake,
+    create_transfer,
+    dispatch_transfer,
+    receive_purchase_order,
+    receive_transfer,
+    record_supplier_payment,
+    request_transfer,
+    return_purchase_order,
     submit_purchase_order,
     update_purchase_order,
 )
@@ -834,6 +879,14 @@ class PurchaseOrderViewSet(TenantModelViewSet):
             queryset = queryset.filter(supplier_id=params["supplier"])
         if params.get("warehouse"):
             queryset = queryset.filter(warehouse_id=params["warehouse"])
+        if params.get("branch"):
+            try:
+                branch_id = UUID(params["branch"])
+            except (TypeError, ValueError) as error:
+                raise ValidationError({"branch": "Selecciona una sucursal válida."}) from error
+            if not Branch.objects.filter(pk=branch_id, company=tenant).exists():
+                raise ValidationError({"branch": "La sucursal no pertenece a la empresa activa."})
+            queryset = queryset.filter(warehouse__branch_id=branch_id)
         payment_status = params.get("payment_status")
         if payment_status in PurchaseOrder.PaymentStatus.values:
             paid_total = Coalesce(Subquery(

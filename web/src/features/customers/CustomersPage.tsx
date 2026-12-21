@@ -18,6 +18,7 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { CustomerFormDialog } from './CustomerFormDialog';
 import { CustomerHistoryDialog } from './CustomerHistoryDialog';
+import { CustomerMedicalRecordDialog } from './CustomerMedicalRecordDialog';
 
 export function CustomersPage() {
   const { company, can } = useAuth();
@@ -32,6 +33,7 @@ export function CustomersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [history, setHistory] = useState<Customer | null>(null);
+  const [medicalRecordCustomer, setMedicalRecordCustomer] = useState<Customer | null>(null);
   const [pendingToggle, setPendingToggle] = useState<Customer | null>(null);
 
   const params: CustomerListParams = {
@@ -201,6 +203,13 @@ export function CustomersPage() {
                             Historial
                           </Button>
                         ) : null}
+                        {can('customers.medical.read') ||
+                        can('customers.medical.write') ||
+                        can('customers.assigned.read') ? (
+                          <Button variant="ghost" onClick={() => setMedicalRecordCustomer(customer)}>
+                            Ficha médica
+                          </Button>
+                        ) : null}
                         {canWrite ? (
                           <>
                             <Button variant="ghost" onClick={() => openEdit(customer)}>
@@ -236,6 +245,10 @@ export function CustomersPage() {
       ) : null}
 
       <CustomerHistoryDialog customer={history} onClose={() => setHistory(null)} />
+      <CustomerMedicalRecordDialog
+        customer={medicalRecordCustomer}
+        onClose={() => setMedicalRecordCustomer(null)}
+      />
 
       <ConfirmDialog
         open={Boolean(pendingToggle)}

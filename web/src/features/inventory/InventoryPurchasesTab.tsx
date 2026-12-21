@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { queryKeys } from '../../api/queryKeys';
+import { branchesApi } from '../../api/runtime';
 import type {
   PaymentStatus, PurchaseOrder, PurchaseStatus, ReceiptLineInput,
 } from '../../api/purchases';
@@ -51,6 +52,7 @@ export function InventoryPurchasesTab() {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<PurchaseStatus | ''>('');
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus | ''>('');
+  const [branch, setBranch] = useState('');
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [receiving, setReceiving] = useState<PurchaseOrder | null>(null);
@@ -62,6 +64,7 @@ export function InventoryPurchasesTab() {
     page,
     ...(status ? { status } : {}),
     ...(paymentStatus ? { payment_status: paymentStatus } : {}),
+    ...(branch ? { branch } : {}),
   };
   const ordersQuery = useQuery({
     queryKey: queryKeys.purchases(companyId, params),
@@ -71,6 +74,11 @@ export function InventoryPurchasesTab() {
   const suppliersQuery = useQuery({
     queryKey: queryKeys.suppliers(companyId),
     queryFn: () => purchasesApi.listSuppliers(),
+    enabled: Boolean(company),
+  });
+  const branchesQuery = useQuery({
+    queryKey: queryKeys.branches(companyId),
+    queryFn: () => branchesApi.list(),
     enabled: Boolean(company),
   });
   const warehousesQuery = useQuery({
@@ -132,6 +140,21 @@ export function InventoryPurchasesTab() {
               <option value="">Todos</option>
               {Object.entries(PAYMENT_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Sucursal" htmlFor="purchases-branch">
+            <Select
+              id="purchases-branch"
+              value={branch}
+              onChange={(event) => {
+                setBranch(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Todas</option>
+              {(branchesQuery.data?.results ?? []).map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
               ))}
             </Select>
           </Field>

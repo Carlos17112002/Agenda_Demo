@@ -13,15 +13,22 @@ from apps.tenancy.api import TenantModelViewSet
 from apps.tenancy.models import Branch
 
 from .availability import branch_timezone, worker_slots
-from .models import Booking
+from .models import Booking, BookingSurvey
 from .serializers import (
-    AvailabilityQuerySerializer, BookingCreateSerializer, BookingNotesSerializer,
+    AvailabilityQuerySerializer,
+    BookingCreateSerializer,
+    BookingNotesSerializer,
+    BookingSerializer,
     BookingSeriesCreateSerializer,
-    BookingSerializer, RescheduleSerializer, TransitionSerializer,
+    RescheduleSerializer,
+    TransitionSerializer,
 )
 from .services import (
-    cancel_booking_series_from, create_booking, create_booking_series,
-    reschedule_booking, transition_booking,
+    cancel_booking_series_from,
+    create_booking,
+    create_booking_series,
+    reschedule_booking,
+    transition_booking,
 )
 
 
@@ -50,6 +57,7 @@ class BookingViewSet(TenantModelViewSet):
         "reschedule": "bookings.write", "confirm": "bookings.write",
         "cancel": "bookings.write", "complete": "bookings.write", "no_show": "bookings.write",
         "recurring": "bookings.write", "cancel_series": "bookings.write",
+        "survey": "bookings.read",
     }
     search_fields = ["customer__first_name", "customer__last_name", "customer__email",
                      "service_name", "public_code"]
@@ -229,6 +237,24 @@ class BookingViewSet(TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
         return self._transition(request, "complete")
+
+    @action(detail=True, methods=["get"])
+    def survey(self, request, pk=None):
+        booking = self.get_object()
+        survey = BookingSurvey.objects.filter(
+            company=booking.company, booking=booking,
+        ).first()
+        if survey is None:
+            return Response({"detail": "La encuesta estará disponible cuando la reserva se complete."},
+                            status=status.HTTP_404_NOT_FOUND)
+        return Response({
+            "token": str(survey.token),
+            "url": f"{settings.AGENDA_WEB_BASE_URL}/encuesta/{survey.token}",
+            "expires_at": survey.expires_at.isoformat(),
+            "submitted": survey.submitted_at is not None,
+            "rating": survey.rating,
+            "comment": survey.comment,
+        })
 
     @action(detail=True, methods=["post"], url_path="no-show")
     def no_show(self, request, pk=None):

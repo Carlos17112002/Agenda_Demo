@@ -2,14 +2,28 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.customers.models import Customer
 from apps.catalog.models import Service
+from apps.customers.models import Customer
 from apps.inventory.models import (
-    CustomerReturn, CustomerReturnLine, Product, ProductVariant, StockBatch, Warehouse,
+    CustomerReturn,
+    CustomerReturnLine,
+    Product,
+    ProductVariant,
+    StockBatch,
+    Warehouse,
 )
 from apps.tenancy.models import Branch
+from apps.tenancy.serializers import request_tenant
 
-from .models import CashSession, Expense, PaymentRecord, Sale, SaleLine
+from .models import (
+    BookingCommission,
+    CashSession,
+    CommissionRate,
+    Expense,
+    PaymentRecord,
+    Sale,
+    SaleLine,
+)
 
 
 class RejectCompanyMixin:
@@ -269,3 +283,50 @@ class ExpenseWriteSerializer(RejectCompanyMixin, serializers.Serializer):
     method = serializers.ChoiceField(choices=Expense.Method.choices)
     reference = serializers.CharField(required=False, allow_blank=True, max_length=120)
     incurred_at = serializers.DateTimeField(required=False, allow_null=True)
+
+
+class CommissionRateSerializer(serializers.ModelSerializer):
+    worker_name = serializers.CharField(source="worker.__str__", read_only=True)
+    service_name = serializers.CharField(source="service.name", read_only=True)
+
+    class Meta:
+        model = CommissionRate
+        fields = ["id", "worker", "worker_name", "service", "service_name", "percentage", "active"]
+        read_only_fields = ["id", "worker_name", "service_name"]
+
+    def validate(self, attrs):
+        company = request_tenant(self.context["request"])
+        worker = attrs.get("worker", getattr(self.instance, "worker", None))
+        service = attrs.get("service", getattr(self.instance, "service", None))
+        if worker.company_id != company.id or service.company_id != company.id:
+            raise serializers.ValidationError({
+                "detail": "El trabajador y el servicio deben pertenecer a la empresa activa.",
+            })
+        return attrs
+
+
+class BookingCommissionSerializer(serializers.ModelSerializer):
+    worker_name = serializers.CharField(source="worker.__str__", read_only=True)
+    service_name = serializers.CharField(source="service.name", read_only=True)
+    branch_name = serializers.CharField(source="branch.name", read_only=True)
+    booking_code = serializers.CharField(source="booking.public_code", read_only=True)
+    reversed_amount = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BookingCommission
+        fields = [
+            "id", "booking", "booking_code", "worker", "worker_name", "service", "service_name",
+            "branch", "branch_name", "percentage", "base_amount", "amount", "reversed_amount",
+            "accrued_at",
+        ]
+        read_only_fields = fields
+
+    def get_reversed_amount(self, obj):
+        return sum(obj.reversals.values_list("amount", flat=True), Decimal("0"))
+
+
+class CommissionReversalInputSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=240)
+    amount = serializers.DecimalField(
+        max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False,
+    )

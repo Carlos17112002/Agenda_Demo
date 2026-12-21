@@ -4,16 +4,35 @@ from rest_framework.response import Response
 
 from apps.tenancy.api import TenantModelViewSet
 
-from .models import CashSession, Expense, PaymentRecord, Sale
+from .models import BookingCommission, CashSession, CommissionRate, Expense, PaymentRecord, Sale
 from .serializers import (
-    CashSessionSerializer, CloseCashSessionSerializer, CompleteSaleSerializer,
-    ExpenseSerializer, ExpenseWriteSerializer, OpenCashSessionSerializer, PaymentSerializer,
-    ReasonSerializer, SaleSerializer, SaleWriteSerializer, CustomerReturnSerializer,
+    BookingCommissionSerializer,
+    CashSessionSerializer,
+    CloseCashSessionSerializer,
+    CommissionRateSerializer,
+    CommissionReversalInputSerializer,
+    CompleteSaleSerializer,
+    CustomerReturnSerializer,
+    ExpenseSerializer,
+    ExpenseWriteSerializer,
+    OpenCashSessionSerializer,
+    PaymentSerializer,
+    ReasonSerializer,
     SaleReturnInputSerializer,
+    SaleSerializer,
+    SaleWriteSerializer,
 )
 from .services import (
-    cancel_expense, cancel_sale, close_cash_session, complete_sale, create_expense,
-    create_sale, open_cash_session, return_sale_items, update_sale,
+    cancel_expense,
+    cancel_sale,
+    close_cash_session,
+    complete_sale,
+    create_expense,
+    create_sale,
+    open_cash_session,
+    return_sale_items,
+    reverse_booking_commission,
+    update_sale,
 )
 
 SALE_READ = {"list": "sales.read", "retrieve": "sales.read"}
@@ -245,3 +264,71 @@ class PaymentRecordViewSet(TenantModelViewSet):
         if params.get("date_to"):
             queryset = queryset.filter(created_at__date__lte=params["date_to"])
         return queryset
+
+
+class CommissionRateViewSet(TenantModelViewSet):
+    serializer_class = CommissionRateSerializer
+    audit_name = "commission_rate"
+    http_method_names = ["get", "post", "patch", "head", "options"]
+    permission_map = {
+        "list": "commissions.read", "retrieve": "commissions.read",
+        "create": "commissions.manage", "partial_update": "commissions.manage",
+        "update": "commissions.manage",
+    }
+
+    def queryset_for_tenant(self, tenant):
+        queryset = CommissionRate.objects.filter(company=tenant).select_related("worker", "service")
+        active = self.request.query_params.get("active")
+        if active in {"true", "false"}:
+            queryset = queryset.filter(active=active == "true")
+        if self.request.query_params.get("worker"):
+            queryset = queryset.filter(worker_id=self.request.query_params["worker"])
+        if self.request.query_params.get("service"):
+            queryset = queryset.filter(service_id=self.request.query_params["service"])
+        return queryset
+
+    def perform_create(self, serializer):
+        tenant = self.get_tenant()
+        instance = serializer.save(company=tenant)
+        self._audit("created", instance)
+
+    def perform_update(self, serializer):
+        instance = serializer.save()
+        self._audit("updated", instance)
+
+
+class BookingCommissionViewSet(TenantModelViewSet):
+    serializer_class = BookingCommissionSerializer
+    http_method_names = ["get", "post", "head", "options"]
+    permission_map = {
+        "list": "commissions.read", "retrieve": "commissions.read",
+        "reverse": "commissions.manage",
+    }
+
+    def queryset_for_tenant(self, tenant):
+        queryset = BookingCommission.objects.filter(company=tenant).select_related(
+            "booking", "worker", "service", "branch",
+        ).prefetch_related("reversals").order_by("-accrued_at", "-id")
+        params = self.request.query_params
+        if params.get("branch"):
+            queryset = queryset.filter(branch_id=params["branch"])
+        if params.get("worker"):
+            queryset = queryset.filter(worker_id=params["worker"])
+        if params.get("date_from"):
+            queryset = queryset.filter(accrued_at__date__gte=params["date_from"])
+        if params.get("date_to"):
+            queryset = queryset.filter(accrued_at__date__lte=params["date_to"])
+        return queryset
+
+    @action(detail=True, methods=["post"])
+    def reverse(self, request, pk=None):
+        serializer = CommissionReversalInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reversal = reverse_booking_commission(
+            commission=self.get_object(), actor=request.user, **serializer.validated_data,
+        )
+        return Response({
+            "id": str(reversal.id), "commission": str(reversal.commission_id),
+            "amount": str(reversal.amount), "reason": reversal.reason,
+            "created_at": reversal.created_at.isoformat(),
+        }, status=status.HTTP_201_CREATED)

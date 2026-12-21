@@ -450,6 +450,12 @@ button:focus-visible {
   border-bottom: 1px solid var(--border);
 }
 
+.consent-list { display: grid; gap: 1rem; margin-top: 1rem; }
+.consent-card { border: 1px solid var(--line); border-radius: 0.8rem; padding: 1rem; }
+.consent-content { margin: 0.75rem 0; white-space: pre-wrap; }
+.consent-check { display: flex; align-items: flex-start; gap: 0.55rem; margin: 0.75rem 0; }
+.consent-accepted { color: var(--brand-dark); font-weight: 700; }
+
 .detail-list div:last-child { border-bottom: 0; }
 
 .detail-list dt {

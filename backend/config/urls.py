@@ -15,9 +15,11 @@ from apps.identity.views import (
     LoginView, LogoutView, MeView, PasswordChangeView, PasswordResetConfirmView,
     PasswordResetRequestView,
 )
+
 from apps.bookings.public import (
-    PublicAvailabilityView, PublicBookingCancelView, PublicBookingCreateView,
-    PublicBookingDetailView, PublicBookingReceiptView, PublicBookingRescheduleView,
+    PublicAvailabilityView, PublicBookingCancelView, PublicBookingConsentView,
+    PublicBookingCreateView, PublicBookingDetailView, PublicBookingReceiptView,
+    PublicBookingRescheduleView, PublicBookingSurveyView,
     PublicCompanyView,
 )
 from apps.bookings.public_page import PublicBookingPageView
@@ -32,7 +34,10 @@ from apps.billing.views import (
 from apps.bookings.views import BookingViewSet
 from apps.catalog.views import ServiceViewSet
 from apps.customers.views import CustomerViewSet
-from apps.legal.views import LegalAcceptView, PublicLegalView, SaasLegalView
+from apps.legal.views import (
+    LegalAcceptView, PublicLegalView, SaasLegalView,
+    ServiceConsentAcceptanceViewSet, ServiceConsentTemplateViewSet,
+)
 from apps.inventory.views import (
     CategoryViewSet, DocumentViewSet, InventoryMovementViewSet, ProductViewSet,
     PurchaseOrderViewSet, ServiceRecipeItemViewSet, StockBalanceViewSet, StockBatchViewSet, StockSerialViewSet,
@@ -45,7 +50,8 @@ from apps.mobile.views import (
     MobileNotificationView, MobileOperationView, MobileSyncView,
 )
 from apps.sales.views import (
-    CashSessionViewSet, ExpenseViewSet, PaymentRecordViewSet, SaleViewSet,
+    BookingCommissionViewSet, CashSessionViewSet, CommissionRateViewSet,
+    ExpenseViewSet, PaymentRecordViewSet, SaleViewSet,
 )
 from apps.tenancy.views import (
     BranchViewSet, CompanyBrandingView, CompanyLogoView, CompanyRegistrationView,
@@ -64,6 +70,8 @@ router.register("companies/mine", MyCompaniesView, basename="my-companies")
 router.register("branches", BranchViewSet, basename="branch")
 router.register("members", MembershipViewSet, basename="member")
 router.register("permission-grants", PermissionGrantViewSet, basename="permission-grant")
+router.register("service-consent-templates", ServiceConsentTemplateViewSet, basename="service-consent-template")
+router.register("service-consent-acceptances", ServiceConsentAcceptanceViewSet, basename="service-consent-acceptance")
 router.register("customers", CustomerViewSet, basename="customer")
 router.register("services", ServiceViewSet, basename="service")
 router.register("workers", WorkerProfileViewSet, basename="worker")
@@ -78,6 +86,8 @@ router.register("sales", SaleViewSet, basename="sale")
 router.register("cash-sessions", CashSessionViewSet, basename="cash-session")
 router.register("expenses", ExpenseViewSet, basename="expense")
 router.register("payments", PaymentRecordViewSet, basename="payment")
+router.register("commission-rates", CommissionRateViewSet, basename="commission-rate")
+router.register("commissions", BookingCommissionViewSet, basename="booking-commission")
 router.register("plans", PublicPlanViewSet, basename="public-plan")
 router.register("subscription", SubscriptionViewSet, basename="subscription")
 router.register("subscription/payments", SubscriptionPaymentViewSet, basename="subscription-payment")
@@ -154,7 +164,9 @@ urlpatterns = [
     path("api/v1/public/<slug:slug>/", PublicCompanyView.as_view(), name="public-company"),
     path("api/v1/public/<slug:slug>/availability/", PublicAvailabilityView.as_view(), name="public-availability"),
     path("api/v1/public/<slug:slug>/bookings/", PublicBookingCreateView.as_view(), name="public-booking-create"),
+    path("api/v1/public/surveys/<uuid:token>/", PublicBookingSurveyView.as_view(), name="public-booking-survey"),
     path("api/v1/public/<slug:slug>/bookings/<str:code>/", PublicBookingDetailView.as_view(), name="public-booking-detail"),
+    path("api/v1/public/<slug:slug>/bookings/<str:code>/consents/", PublicBookingConsentView.as_view(), name="public-booking-consents"),
     path(
         "api/v1/public/<slug:slug>/bookings/<str:code>/receipt/",
         PublicBookingReceiptView.as_view(), name="public-booking-receipt",

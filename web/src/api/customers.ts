@@ -35,6 +35,24 @@ export type CustomerInput = {
   active?: boolean;
 };
 
+export type CustomerMedicalRecord = {
+  id: UUID | null;
+  allergies: string;
+  relevant_history: string;
+  notes: string;
+  consented: boolean;
+  consent_version: string;
+  consented_at: ISODateTime | null;
+  updated_at: ISODateTime | null;
+};
+
+export type CustomerMedicalRecordInput = {
+  allergies?: string;
+  relevant_history?: string;
+  notes?: string;
+  consent_given: boolean;
+};
+
 export type CustomerHistoryEvent = {
   id: UUID;
   kind: 'booking' | 'sale';
@@ -71,6 +89,12 @@ export function createCustomersApi(client: ApiClient) {
       client.get<{ events: CustomerHistoryEvent[]; count: number }>(
         `/api/v1/customers/${id}/history/`,
       ),
+
+    medicalRecord: (id: UUID) =>
+      client.get<CustomerMedicalRecord>(`/api/v1/customers/${id}/medical-record/`),
+
+    saveMedicalRecord: (id: UUID, input: CustomerMedicalRecordInput) =>
+      client.put<CustomerMedicalRecord>(`/api/v1/customers/${id}/medical-record/`, input),
 
     setActive: (id: UUID, active: boolean) =>
       client.patch<Customer>(`/api/v1/customers/${id}/`, { active }),

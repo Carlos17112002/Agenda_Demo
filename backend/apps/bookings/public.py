@@ -4,7 +4,7 @@ from django.conf import settings
 from django.db import transaction
 from django.http import HttpResponse
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -12,12 +12,13 @@ from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from apps.catalog.models import Service
+from apps.legal.models import ServiceConsentAcceptance, ServiceConsentTemplate
 from apps.tenancy.branding import branding_payload
 from apps.tenancy.models import Branch, Company
 from apps.workforce.models import WorkerProfile
 
 from .availability import branch_timezone, worker_slots
-from .models import Booking
+from .models import Booking, BookingSurvey
 from .receipt_pdf import generate_booking_receipt_pdf
 from .serializers import (
     AvailabilityQuerySerializer,
@@ -41,10 +42,68 @@ class PublicRateThrottle(AnonRateThrottle):
     scope = "public"
 
 
+class InvalidSurveyLink(NotFound):
+    default_detail = "La encuesta no existe o el enlace no es válido."
+    default_code = "invalid_survey_link"
+
+
+class UnavailableConsentTemplate(NotFound):
+    default_detail = "El consentimiento no está disponible para esta cita."
+    default_code = "unavailable_consent_template"
+
+
 class PublicBaseView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [PublicRateThrottle]
+
+
+class PublicBookingSurveyView(PublicBaseView):
+    def _survey(self, token):
+        survey = BookingSurvey.objects.select_related(
+            "booking", "booking__company", "booking__service",
+        ).filter(token=token).first()
+        if survey is None:
+            raise InvalidSurveyLink()
+        if survey.expires_at <= timezone.now():
+            return None
+        return survey
+
+    def get(self, request, token):
+        survey = self._survey(token)
+        if survey is None:
+            return Response({"detail": "El enlace de esta encuesta venció."}, status=status.HTTP_410_GONE)
+        return Response({
+            "company_name": survey.booking.company.name,
+            "service_name": survey.booking.service_name,
+            "expires_at": survey.expires_at.isoformat(),
+            "submitted": survey.submitted_at is not None,
+            "rating": survey.rating,
+        })
+
+    def post(self, request, token):
+        survey = self._survey(token)
+        if survey is None:
+            return Response({"detail": "El enlace de esta encuesta venció."}, status=status.HTTP_410_GONE)
+        serializer = BookingSurveyResponseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            survey = BookingSurvey.objects.select_for_update().get(pk=survey.pk)
+            if survey.submitted_at is not None:
+                return Response(
+                    {"detail": "Esta encuesta ya fue respondida."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            survey.rating = serializer.validated_data["rating"]
+            survey.comment = serializer.validated_data.get("comment", "")
+            survey.submitted_at = timezone.now()
+            survey.save(update_fields=["rating", "comment", "submitted_at", "updated_at"])
+        return Response({"submitted": True, "rating": survey.rating}, status=status.HTTP_201_CREATED)
+
+
+class BookingSurveyResponseSerializer(serializers.Serializer):
+    rating = serializers.IntegerField(min_value=1, max_value=5)
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=1000)
 
 
 def public_company(slug):
@@ -185,6 +244,68 @@ class PublicBookingDetailView(PublicBaseView):
     def get(self, request, slug, code):
         company = public_company(slug)
         return Response(PublicBookingSerializer(find_public_booking(company, code)).data)
+
+
+class PublicBookingConsentSerializer(serializers.Serializer):
+    template = serializers.UUIDField()
+    accepted = serializers.BooleanField()
+
+
+class PublicBookingConsentView(PublicBaseView):
+    def get(self, request, slug, code):
+        company = public_company(slug)
+        booking = find_public_booking(company, code)
+        templates = ServiceConsentTemplate.objects.filter(
+            company=company, service=booking.service, active=True,
+        ).order_by("name", "-created_at")
+        acceptances = set(
+            ServiceConsentAcceptance.objects.filter(
+                company=company, booking=booking,
+            ).values_list("template_id", flat=True)
+        )
+        return Response({
+            "consents": [{
+                "id": str(template.id), "name": template.name,
+                "version": template.version, "content": template.content,
+                "accepted": template.id in acceptances,
+            } for template in templates],
+        })
+
+    def post(self, request, slug, code):
+        company = public_company(slug)
+        booking = find_public_booking(company, code)
+        if booking.status not in Booking.ACTIVE_STATUSES or booking.start_at <= timezone.now():
+            return Response(
+                {"detail": "Los consentimientos solo se pueden aceptar antes de la cita."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        serializer = PublicBookingConsentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        template = ServiceConsentTemplate.objects.filter(
+            company=company, service=booking.service, active=True,
+            pk=serializer.validated_data["template"],
+        ).first()
+        if template is None:
+            raise UnavailableConsentTemplate()
+        if serializer.validated_data["accepted"] is not True:
+            return Response(
+                {"detail": "Debes aceptar el consentimiento para registrarlo."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        acceptance, created = ServiceConsentAcceptance.objects.get_or_create(
+            company=company, booking=booking, template=template,
+            defaults={
+                "customer": booking.customer,
+                "version": template.version,
+                "content_snapshot": template.content,
+                "ip_address": request.META.get("REMOTE_ADDR") or None,
+                "user_agent": request.META.get("HTTP_USER_AGENT", "")[:240],
+            },
+        )
+        return Response({
+            "id": str(acceptance.id), "accepted": True, "version": acceptance.version,
+            "accepted_at": acceptance.accepted_at.isoformat(),
+        }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
 class PublicBookingReceiptView(PublicBaseView):

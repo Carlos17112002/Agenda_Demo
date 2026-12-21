@@ -6,7 +6,7 @@ from django.utils import timezone
 from apps.audit.models import AuditEvent
 from apps.bookings.models import Booking
 from apps.catalog.models import Service
-from apps.customers.models import Customer
+from apps.customers.models import Customer, CustomerMedicalRecord
 from apps.identity.models import Membership, PermissionGrant
 from apps.sales.models import Sale
 from apps.tenancy.models import Branch
@@ -179,6 +179,82 @@ class CustomerApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(len(response.data["events"]), 1)
         self.assertEqual(response.data["events"][0]["branch_name"], "Norte")
+
+    def test_owner_can_create_and_revoke_private_medical_record(self):
+        customer = Customer.objects.create(company=self.company, first_name="Ana")
+        endpoint = f"/api/v1/customers/{customer.id}/medical-record/"
+
+        initial = self.client.get(endpoint)
+        self.assertEqual(initial.status_code, 200)
+        self.assertFalse(initial.data["consented"])
+
+        created = self.client.put(endpoint, {
+            "allergies": "Polen", "relevant_history": "Asma",
+            "notes": "Consultar antes del tratamiento.", "consent_given": True,
+        }, format="json")
+        self.assertEqual(created.status_code, 200, created.data)
+        self.assertTrue(created.data["consented"])
+        self.assertEqual(created.data["consent_version"], "medical-v1")
+        self.assertTrue(AuditEvent.objects.filter(
+            action="customer.medical_record_created",
+        ).exists())
+
+        revoked = self.client.patch(
+            endpoint, {"consent_given": False}, format="json",
+        )
+        self.assertEqual(revoked.status_code, 200, revoked.data)
+        self.assertFalse(revoked.data["consented"])
+        record = customer.medical_record
+        self.assertEqual(record.allergies, "")
+        self.assertEqual(record.relevant_history, "")
+        self.assertEqual(record.notes, "")
+        self.assertTrue(AuditEvent.objects.filter(
+            action="customer.medical_consent_revoked",
+        ).exists())
+
+    def test_worker_can_read_medical_record_only_for_assigned_customer(self):
+        customer = Customer.objects.create(company=self.company, first_name="Ana")
+        assigned_worker = WorkerProfile.objects.create(
+            company=self.company, first_name="Pablo",
+            membership=self.worker_user.memberships.get(company=self.company),
+        )
+        service = Service.objects.create(company=self.company, name="Corte")
+        start = timezone.now()
+        Booking.objects.create(
+            company=self.company, branch=self.branch, customer=customer,
+            worker=assigned_worker, service=service, start_at=start,
+            end_at=start + timedelta(minutes=30), block_start=start,
+            block_end=start + timedelta(minutes=30), service_name=service.name,
+            duration_minutes=30, price=service.price,
+        )
+        customer.medical_record = CustomerMedicalRecord.objects.create(
+            company=self.company, customer=customer, allergies="Polen",
+        )
+        worker_client = tenant_client(
+            self.worker_user, make_context(self.worker_user, self.company),
+        )
+
+        response = worker_client.get(
+            f"/api/v1/customers/{customer.id}/medical-record/",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["allergies"], "Polen")
+
+        other_customer = Customer.objects.create(company=self.company, first_name="Luis")
+        denied = worker_client.get(
+            f"/api/v1/customers/{other_customer.id}/medical-record/",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+    def test_medical_record_cannot_be_accessed_across_tenants(self):
+        foreign = Customer.objects.create(company=self.other_company, first_name="Ajena")
+
+        response = self.client.get(
+            f"/api/v1/customers/{foreign.id}/medical-record/",
+        )
+
+        self.assertEqual(response.status_code, 404)
 
     def test_other_tenant_cannot_create_in_my_company(self):
         response = self.other_client.post("/api/v1/customers/", {"first_name": "Intruso"}, format="json")

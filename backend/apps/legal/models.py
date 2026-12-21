@@ -3,6 +3,8 @@ import uuid
 from django.conf import settings
 from django.db import models
 
+from apps.tenancy.models import TenantScopedModel
+
 
 class LegalProfile(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
@@ -58,4 +60,51 @@ class LegalAcceptance(models.Model):
         indexes = [
             models.Index(fields=["company", "kind"]),
             models.Index(fields=["user", "kind"]),
+        ]
+
+
+class ServiceConsentTemplate(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    service = models.ForeignKey(
+        "catalog.Service", on_delete=models.PROTECT, related_name="consent_templates",
+    )
+    name = models.CharField(max_length=120)
+    version = models.CharField(max_length=32)
+    content = models.TextField()
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["service__name", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "service", "version"],
+                name="unique_service_consent_version",
+            ),
+        ]
+
+
+class ServiceConsentAcceptance(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    template = models.ForeignKey(
+        ServiceConsentTemplate, on_delete=models.PROTECT, related_name="acceptances",
+    )
+    booking = models.ForeignKey(
+        "bookings.Booking", on_delete=models.PROTECT, related_name="service_consents",
+    )
+    customer = models.ForeignKey(
+        "customers.Customer", on_delete=models.PROTECT, related_name="service_consents",
+    )
+    version = models.CharField(max_length=32)
+    content_snapshot = models.TextField()
+    accepted_at = models.DateTimeField(auto_now_add=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=240, blank=True)
+
+    class Meta:
+        ordering = ["-accepted_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "booking", "template"],
+                name="unique_booking_template_acceptance",
+            ),
         ]

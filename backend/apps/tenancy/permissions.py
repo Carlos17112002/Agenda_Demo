@@ -10,6 +10,9 @@ ROLE_DEFAULTS = {
         "inventory.read", "purchases.read", "sales.read", "sales.write",
         "payments.read", "cash.read", "cash.manage", "expenses.read", "expenses.write",
         "reports.read", "subscription.read", "branches.read",
+        "legal.manage",
+        "commissions.manage",
+        "commissions.read",
     },
     "reception": {
         "bookings.read", "bookings.write", "customers.read", "customers.write",
@@ -27,18 +30,20 @@ ROLE_DEFAULTS = {
     "accounting": {
         "sales.read", "reports.read", "payments.read", "catalog.read", "inventory.read",
         "cash.read", "expenses.read", "expenses.write", "subscription.read", "branches.read",
+        "commissions.read",
     },
 }
 
 PERMISSION_CATALOG = sorted({
     "bookings.read", "bookings.write", "bookings.own.read", "bookings.own.write",
     "customers.read", "customers.write", "customers.assigned.read",
+    "customers.medical.read", "customers.medical.write",
     "catalog.read", "catalog.write", "workforce.read", "workforce.write",
     "inventory.read", "inventory.write", "purchases.read", "purchases.write",
     "sales.read", "sales.write", "cash.read", "cash.manage", "payments.read",
     "expenses.read", "expenses.write", "reports.read",
     "subscription.read", "subscription.manage", "branches.read", "branches.manage",
-    "company.manage",
+    "company.manage", "legal.manage", "commissions.manage", "commissions.read",
 })
 
 
@@ -50,7 +55,7 @@ def role_defaults_payload():
     }
 
 
-def has_tenant_permission(membership, required, branch_id=None):
+def has_tenant_permission(membership, required, branch_id=None, customer_id=None):
     """Role baseline plus explicit grants for one permission; deny always wins."""
     grants = membership.permission_grants.filter(permission=required)
     if branch_id:
@@ -59,6 +64,22 @@ def has_tenant_permission(membership, required, branch_id=None):
         grants = grants.filter(branch__isnull=True)
     if grants.filter(effect="deny").exists():
         return False
+    if required in {"customers.medical.read", "customers.medical.write"} and membership.role == "worker":
+        if customer_id is None:
+            return False
+        from apps.bookings.models import Booking
+
+        bookings = Booking.objects.filter(
+            company=membership.company,
+            customer_id=customer_id,
+            worker__membership=membership,
+        )
+        if branch_id:
+            bookings = bookings.filter(branch_id=branch_id)
+        return any(
+            has_tenant_permission(membership, "bookings.own.read", booking_branch_id)
+            for booking_branch_id in bookings.values_list("branch_id", flat=True).distinct()
+        )
     if grants.filter(effect="allow").exists():
         return True
     defaults = ROLE_DEFAULTS.get(membership.role, set())
@@ -125,11 +146,18 @@ class HasTenantPermission(BasePermission):
         if not required:
             return False
         branch_id = view.kwargs.get("branch_pk") or getattr(request, "data", {}).get("branch")
+        customer_id = (
+            view.kwargs.get("pk")
+            if getattr(view, "action", None) == "medical_record"
+            else None
+        )
         if branch_id:
             from .models import Branch
             if not Branch.objects.filter(pk=branch_id, company=tenant).exists():
                 return False
-        if not has_tenant_permission(membership, required, branch_id):
+        if not has_tenant_permission(
+            membership, required, branch_id, customer_id=customer_id,
+        ):
             return False
         from apps.billing.gating import enforce_tenant_billing
         enforce_tenant_billing(tenant, required)

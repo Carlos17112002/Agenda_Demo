@@ -13,11 +13,15 @@ import { BulkImportPage } from '../features/imports/BulkImportPage';
 import { MembersPage } from '../features/members/MembersPage';
 import { ServicesPage } from '../features/services/ServicesPage';
 import { SummaryPage } from '../features/summary/SummaryPage';
+import { CommissionsPage } from '../features/sales/CommissionsPage';
+import { ServiceConsentsPage } from '../features/legal/ServiceConsentsPage';
+import { SalesPage } from '../features/sales/SalesPage';
 import { TeamPage } from '../features/team/TeamPage';
 import { AppLayout } from './AppLayout';
 import { LegalDocumentPage } from '../features/legal/LegalDocumentPage';
 import { PublicPricingPage } from '../features/public/PublicPricingPage';
 import { VerifyEmailPage } from '../features/public/VerifyEmailPage';
+import { BookingSurveyPage } from '../features/public/BookingSurveyPage';
 import { SaasAdminLayout } from '../features/saas/SaasAdminLayout';
 import { SaasCompaniesPage } from '../features/saas/SaasCompaniesPage';
 import { SaasLegalPage } from '../features/saas/SaasLegalPage';
@@ -43,6 +47,7 @@ export const routeObjects: RouteObject[] = [
   { path: '/legal/cookies', element: <LegalDocumentPage kind="cookies" /> },
   { path: '/legal/reembolsos', element: <LegalDocumentPage kind="reembolsos" /> },
   { path: '/verificar', element: <VerifyEmailPage /> },
+  { path: '/encuesta/:token', element: <BookingSurveyPage /> },
   { path: '/login', element: <LoginPage /> },
   {
     path: '/empresa',
@@ -165,6 +170,30 @@ export const routeObjects: RouteObject[] = [
         element: (
           <RequirePermission permission="reports.read">
             <SummaryPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'comisiones',
+        element: (
+          <RequirePermission permission="commissions.read">
+            <CommissionsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'ventas',
+        element: (
+          <RequirePermission permission="sales.read">
+            <SalesPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'consentimientos',
+        element: (
+          <RequirePermission permission="customers.read">
+            <ServiceConsentsPage />
           </RequirePermission>
         ),
       },

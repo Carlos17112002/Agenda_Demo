@@ -77,6 +77,7 @@ export type PurchaseListParams = {
   payment_status?: PaymentStatus;
   supplier?: UUID;
   warehouse?: UUID;
+  branch?: UUID;
 };
 
 export type PurchaseLineInput = {

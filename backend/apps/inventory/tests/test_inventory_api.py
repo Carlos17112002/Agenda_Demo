@@ -74,6 +74,24 @@ class InventoryCatalogTests(InventoryScenarioMixin, APITestCase):
         supplier.refresh_from_db()
         self.assertFalse(supplier.active)
 
+    def test_purchase_list_can_filter_by_branch_through_warehouse(self):
+        first = self.client.post(
+            "/api/v1/purchases/", self.purchase_payload(), format="json",
+        )
+        second = self.client.post(
+            "/api/v1/purchases/",
+            self.purchase_payload(warehouse=str(self.warehouse2.id)), format="json",
+        )
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED, first.data)
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED, second.data)
+
+        response = self.client.get("/api/v1/purchases/", {"branch": str(self.branch.id)})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        ids = {row["id"] for row in response.data["results"]}
+        self.assertIn(first.data["id"], ids)
+        self.assertNotIn(second.data["id"], ids)
+
     def test_category_hierarchy_is_tenant_scoped_and_prevents_cycles(self):
         root_response = self.client.post("/api/v1/inventory/categories/", {
             "name": "Cuidado personal", "description": "", "parent": None,

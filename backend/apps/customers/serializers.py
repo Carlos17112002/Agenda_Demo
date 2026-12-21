@@ -1,8 +1,8 @@
 from rest_framework import serializers
 
 from apps.tenancy.serializers import TenantOwnedSerializer
-from apps.workforce.models import WorkerProfile
-from .models import Customer
+
+from .models import Customer, CustomerMedicalRecord
 
 
 class CustomerSerializer(TenantOwnedSerializer):
@@ -54,3 +54,43 @@ class CustomerSerializer(TenantOwnedSerializer):
                 seen.add(key)
                 normalized.append(value)
         return normalized
+
+
+class CustomerMedicalRecordSerializer(serializers.ModelSerializer):
+    consented = serializers.BooleanField(read_only=True)
+    consent_given = serializers.BooleanField(write_only=True, required=True)
+
+    class Meta:
+        model = CustomerMedicalRecord
+        fields = [
+            "id", "allergies", "relevant_history", "notes", "consented",
+            "consent_version", "consented_at", "consent_given", "updated_at",
+        ]
+        read_only_fields = ["id", "consented", "consent_version", "consented_at", "updated_at"]
+
+    def validate(self, attrs):
+        consent_given = attrs.get("consent_given", bool(self.instance and self.instance.consented))
+        if not consent_given and not self.instance:
+            raise serializers.ValidationError({
+                "consent_given": "Registra el consentimiento del cliente antes de crear su ficha."
+            })
+        return attrs
+
+    def create(self, validated_data):
+        validated_data.pop("consent_given")
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        consent_given = validated_data.pop("consent_given", True)
+        if not consent_given:
+            instance.allergies = ""
+            instance.relevant_history = ""
+            instance.notes = ""
+            instance.consent_version = ""
+            instance.consented_at = None
+            instance.consented_by = None
+        else:
+            for field, value in validated_data.items():
+                setattr(instance, field, value)
+        instance.save()
+        return instance

@@ -126,6 +126,10 @@ export class ApiClient {
     return this.request<T>(path, { method: 'POST', body });
   }
 
+  put<T>(path: string, body?: unknown): Promise<T> {
+    return this.request<T>(path, { method: 'PUT', body });
+  }
+
   postForm<T>(path: string, formData: FormData): Promise<T> {
     return this.request<T>(path, { method: 'POST', formData });
   }

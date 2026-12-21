@@ -31,3 +31,30 @@ class Customer(TenantScopedModel):
 
     def __str__(self):
         return f"{self.first_name} {self.last_name}".strip()
+
+
+class CustomerMedicalRecord(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    customer = models.OneToOneField(
+        Customer, on_delete=models.CASCADE, related_name="medical_record",
+    )
+    allergies = models.TextField(blank=True)
+    relevant_history = models.TextField(blank=True)
+    notes = models.TextField(blank=True)
+    consent_version = models.CharField(max_length=16, blank=True)
+    consented_at = models.DateTimeField(null=True, blank=True)
+    consented_by = models.ForeignKey(
+        "identity.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="medical_consents_recorded",
+    )
+    updated_by = models.ForeignKey(
+        "identity.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="medical_records_updated",
+    )
+
+    class Meta:
+        indexes = [models.Index(fields=["company", "updated_at"])]
+
+    @property
+    def consented(self):
+        return self.consented_at is not None

@@ -117,3 +117,24 @@ class Booking(TenantScopedModel):
 
     def __str__(self):
         return f"{self.public_code} {self.service_name} {self.start_at:%Y-%m-%d %H:%M}"
+
+
+class BookingSurvey(TenantScopedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    booking = models.OneToOneField(
+        Booking, on_delete=models.CASCADE, related_name="survey",
+    )
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    expires_at = models.DateTimeField()
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+    comment = models.CharField(max_length=1000, blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["company", "submitted_at"])]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(rating__isnull=True) | Q(rating__gte=1, rating__lte=5),
+                name="booking_survey_rating_valid",
+            ),
+        ]

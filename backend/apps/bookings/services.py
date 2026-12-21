@@ -15,9 +15,13 @@ from apps.notifications.services import queue_booking_notification
 from apps.workforce.models import WorkerProfile
 
 from .availability import (
-    active_overlaps, branch_timezone, validate_search_date, validate_target, worker_slots,
+    active_overlaps,
+    branch_timezone,
+    validate_search_date,
+    validate_target,
+    worker_slots,
 )
-from .models import Booking, BookingSeries
+from .models import Booking, BookingSeries, BookingSurvey
 
 
 class BookingConflict(APIException):
@@ -243,6 +247,13 @@ def transition_booking(*, booking, action, actor=None, reason=""):
         if action == "complete":
             from apps.inventory.services import consume_booking_recipe
             consume_booking_recipe(booking=current, actor=actor)
+            BookingSurvey.objects.get_or_create(
+                company=current.company,
+                booking=current,
+                defaults={"expires_at": timezone.now() + timedelta(days=30)},
+            )
+            from apps.sales.services import accrue_booking_commission
+            accrue_booking_commission(booking=current, actor=actor)
         current.status = target
         fields = ["status", "updated_at"]
         if target == Booking.Status.CANCELED:

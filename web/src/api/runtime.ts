@@ -6,6 +6,7 @@ import { createBranchesApi } from './branches';
 import { createBrandingApi } from './branding';
 import { ApiClient, ApiError } from './client';
 import { createCustomersApi } from './customers';
+import { createConsentsApi } from './consents';
 import { createInventoryApi } from './inventory';
 import { createImportsApi } from './imports';
 import { createMembersApi } from './members';
@@ -50,6 +51,7 @@ apiClient.configureUnauthorized(() => {
 export const agendaApi = createAgendaApi(apiClient);
 export const billingApi = createBillingApi(apiClient);
 export const customersApi = createCustomersApi(apiClient);
+export const consentsApi = createConsentsApi(apiClient);
 export const servicesApi = createServicesApi(apiClient);
 export const teamApi = createTeamApi(apiClient);
 export const summaryApi = createSummaryApi(apiClient);

@@ -42,6 +42,9 @@
   const confirmationCode = $('confirmation-code');
   const recurrenceBookings = $('recurrence-bookings');
   const confirmationDetail = $('confirmation-detail');
+  const serviceConsents = $('service-consents');
+  const serviceConsentsList = $('service-consents-list');
+  const serviceConsentsError = $('service-consents-error');
   const downloadReceipt = $('download-receipt');
   const cancelError = $('cancel-error');
   const cancelButton = $('cancel-booking');
@@ -60,6 +63,7 @@
     availability: root.dataset.availabilityUrl,
     bookings: root.dataset.bookingsUrl,
     detail: root.dataset.detailBase,
+    consents: root.dataset.consentsBase,
     receipt: root.dataset.receiptBase,
     cancel: root.dataset.cancelBase,
     reschedule: root.dataset.rescheduleBase,
@@ -386,6 +390,7 @@
     }
     appendDetail('Duración', booking.duration_minutes ? `${booking.duration_minutes} min` : '');
     appendDetail('Valor', formatMoney(booking.price));
+    loadServiceConsents(booking);
     cancelButton.hidden = !['scheduled', 'confirmed'].includes(booking.status);
     rescheduleButton.hidden = !booking.can_reschedule;
     hideReschedulePanel();
@@ -394,6 +399,70 @@
     cancelError.classList.remove('is-success');
     showError(cancelError, '');
     window.scrollTo({ top: 0, behavior: motion() });
+  }
+
+  async function loadServiceConsents(booking) {
+    clear(serviceConsentsList);
+    showError(serviceConsentsError, '');
+    serviceConsents.hidden = true;
+    if (!booking || !booking.public_code) return;
+    try {
+      const response = await fetch(
+        endpoints.consents.replace('CODE', encodeURIComponent(booking.public_code)),
+        { headers: { Accept: 'application/json' } },
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(firstError(data, 'No se pudieron cargar los consentimientos.'));
+      if (!Array.isArray(data.consents) || data.consents.length === 0) return;
+      serviceConsents.hidden = false;
+      data.consents.forEach((consent) => {
+        const card = el('article', 'consent-card');
+        card.append(el('h4', '', `${consent.name} · v${consent.version}`));
+        const content = el('p', 'consent-content', consent.content);
+        card.append(content);
+        if (consent.accepted) {
+          card.append(el('p', 'consent-accepted', 'Aceptado y registrado.'));
+        } else {
+          const label = el('label', 'consent-check');
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          const text = el('span', '', 'He leído y acepto este consentimiento.');
+          label.append(checkbox, text);
+          const button = el('button', 'ghost', 'Registrar aceptación');
+          button.type = 'button';
+          button.addEventListener('click', async () => {
+            if (!checkbox.checked) {
+              showError(serviceConsentsError, 'Marca la casilla para confirmar tu aceptación.');
+              checkbox.focus();
+              return;
+            }
+            button.disabled = true;
+            showError(serviceConsentsError, '');
+            try {
+              const accepted = await fetch(
+                endpoints.consents.replace('CODE', encodeURIComponent(booking.public_code)),
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                  body: JSON.stringify({ template: consent.id, accepted: true }),
+                },
+              );
+              const result = await accepted.json().catch(() => ({}));
+              if (!accepted.ok) throw new Error(firstError(result, 'No se pudo registrar la aceptación.'));
+              await loadServiceConsents(booking);
+            } catch (error) {
+              showError(serviceConsentsError, error.message);
+              button.disabled = false;
+            }
+          });
+          card.append(label, button);
+        }
+        serviceConsentsList.append(card);
+      });
+    } catch (error) {
+      serviceConsents.hidden = false;
+      showError(serviceConsentsError, error.message);
+    }
   }
 
   function hideReschedulePanel() {

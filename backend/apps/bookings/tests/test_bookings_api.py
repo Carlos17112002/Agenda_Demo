@@ -6,12 +6,14 @@ from django.core import mail
 from django.test import TestCase
 
 from apps.audit.models import AuditEvent
-from apps.bookings.models import Booking, BookingSeries
+from apps.bookings.models import Booking, BookingSeries, BookingSurvey
 from apps.catalog.models import Service
+from apps.legal.models import ServiceConsentAcceptance, ServiceConsentTemplate
 from apps.customers.models import Customer
 from apps.identity.models import Membership
 from apps.inventory.models import InventoryMovement, Product, ServiceRecipeItem, StockBalance, Warehouse
 from apps.inventory.services import create_manual_movement
+from apps.sales.models import BookingCommission
 from apps.notifications.models import Notification
 from apps.tenancy.models import Branch
 from apps.tenancy.tests.utils import make_context, make_membership, make_user, tenant_client
@@ -133,6 +135,92 @@ class BookingApiTests(BookingScenarioMixin, TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.status, Booking.Status.SCHEDULED)
         self.assertFalse(InventoryMovement.objects.filter(kind=InventoryMovement.Kind.SERVICE_CONSUMPTION).exists())
+
+    def test_completion_accrues_commission_once_and_creates_single_use_survey(self):
+        rate_response = self.client.post(
+            "/api/v1/commission-rates/",
+            {
+                "worker": str(self.worker.id), "service": str(self.service.id),
+                "percentage": "10.00",
+            },
+            format="json",
+        )
+        self.assertEqual(rate_response.status_code, 201, rate_response.data)
+        with self.captureOnCommitCallbacks(execute=True):
+            created = self.create_booking()
+        booking = Booking.objects.get(pk=created.data["id"])
+
+        completed = self.action(booking, "complete")
+
+        self.assertEqual(completed.status_code, 200, completed.data)
+        commission = BookingCommission.objects.get(booking=booking)
+        self.assertEqual(commission.amount, Decimal("1500.00"))
+        commission_list = self.client.get("/api/v1/commissions/")
+        self.assertEqual(commission_list.status_code, 200, commission_list.data)
+        self.assertEqual(commission_list.data["results"][0]["reversed_amount"], Decimal("0"))
+        survey = BookingSurvey.objects.get(booking=booking)
+        self.assertGreater(survey.expires_at, survey.created_at)
+        survey_link = self.client.get(f"/api/v1/bookings/{booking.id}/survey/")
+        self.assertEqual(survey_link.status_code, 200, survey_link.data)
+        self.assertIn(str(survey.token), survey_link.data["url"])
+
+        self.action(booking, "complete")
+        self.assertEqual(BookingCommission.objects.filter(booking=booking).count(), 1)
+
+        reversal_response = self.client.post(
+            f"/api/v1/commissions/{commission.id}/reverse/",
+            {"reason": "Reembolso del servicio"},
+            format="json",
+        )
+        self.assertEqual(reversal_response.status_code, 201, reversal_response.data)
+        self.assertEqual(reversal_response.data["amount"], str(commission.amount))
+        self.assertEqual(commission.reversals.count(), 1)
+
+        response = self.client.post(
+            f"/api/v1/public/surveys/{survey.token}/",
+            {"rating": 5, "comment": "Muy buena atención"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        survey.refresh_from_db()
+        self.assertEqual(survey.rating, 5)
+        self.assertEqual(survey.comment, "Muy buena atención")
+        duplicate = self.client.post(
+            f"/api/v1/public/surveys/{survey.token}/", {"rating": 4}, format="json",
+        )
+        self.assertEqual(duplicate.status_code, 409)
+
+    def test_customer_can_accept_only_active_service_consent_for_their_booking(self):
+        template_response = self.client.post(
+            "/api/v1/service-consent-templates/",
+            {
+                "service": str(self.service.id), "name": "Consentimiento",
+                "version": "v1", "content": "Acepto el tratamiento.",
+            },
+            format="json",
+        )
+        self.assertEqual(template_response.status_code, 201, template_response.data)
+        template = ServiceConsentTemplate.objects.get(pk=template_response.data["id"])
+        with self.captureOnCommitCallbacks(execute=True):
+            created = self.create_booking()
+        booking = Booking.objects.get(pk=created.data["id"])
+        endpoint = f"/api/v1/public/{self.company.slug}/bookings/{booking.public_code}/consents/"
+
+        listed = self.client.get(endpoint)
+        self.assertEqual(listed.status_code, 200, listed.data)
+        self.assertEqual(listed.data["consents"][0]["id"], str(template.id))
+        accepted = self.client.post(
+            endpoint, {"template": str(template.id), "accepted": True}, format="json",
+        )
+        self.assertEqual(accepted.status_code, 201, accepted.data)
+        record = ServiceConsentAcceptance.objects.get(booking=booking, template=template)
+        self.assertEqual(record.content_snapshot, "Acepto el tratamiento.")
+        self.assertEqual(record.customer_id, booking.customer_id)
+        repeated = self.client.post(
+            endpoint, {"template": str(template.id), "accepted": True}, format="json",
+        )
+        self.assertEqual(repeated.status_code, 200, repeated.data)
+        self.assertEqual(ServiceConsentAcceptance.objects.filter(booking=booking).count(), 1)
 
     def test_recurring_series_creates_local_weekly_occurrences_atomically(self):
         response = self.client.post("/api/v1/bookings/recurring/", {
