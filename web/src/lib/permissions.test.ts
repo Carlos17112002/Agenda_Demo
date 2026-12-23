@@ -20,7 +20,8 @@ describe('permisos', () => {
     const hasFeature = (code: string) => code !== 'workforce';
     const paths = visibleNav(can, hasFeature).map((item) => item.path);
     expect(paths).toEqual([
-      '/agenda', '/clientes', '/servicios', '/inventario', '/importar', '/usuarios', '/marca',
+      '/agenda', '/clientes', '/servicios', '/inventario', '/importar', '/comisiones', '/ventas',
+      '/consentimientos', '/usuarios', '/marca',
     ]);
   });
 

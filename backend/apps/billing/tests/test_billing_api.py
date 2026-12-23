@@ -271,15 +271,15 @@ class SaasAdminApiTests(BillingScenarioMixin, TestCase):
 
 class RegistrationAndLegacyTests(TestCase):
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
-    def test_verified_registration_uses_default_plan_trial(self):
+    def test_verified_registration_starts_chosen_plan_trial(self):
         import re
         from urllib.parse import unquote
         from django.core import mail
-        plan = make_plan("starter-default", trial_days=7, is_default=True)
+        plan = make_plan("starter-trial", trial_days=7)
         response = APIClient().post("/api/v1/auth/register-company/", {
             "company_name": "Nueva SaaS", "email": "owner-nueva@example.com",
             "password": "Strong-Horse-Battery-483!", "first_name": "Dueña",
-            "consent": True,
+            "consent": True, "plan": plan.code,
         }, format="json")
         self.assertEqual(response.status_code, 201, response.data)
         company = Company.objects.get(slug="nueva-saas")

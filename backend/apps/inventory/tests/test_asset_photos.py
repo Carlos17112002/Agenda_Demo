@@ -42,7 +42,7 @@ class AssetPhotoTests(InventoryScenarioMixin, APITestCase):
         image = self.client.get(f"/api/v1/inventory/products/{self.asset.id}/photo/")
         self.assertEqual(image.status_code, status.HTTP_200_OK)
         self.assertEqual(image["Content-Type"], "image/png")
-        image.close()
+        self.assertTrue(b"".join(image.streaming_content))  # reading it all closes the file
 
         response = self.upload()
         self.assertEqual(response.status_code, status.HTTP_200_OK)

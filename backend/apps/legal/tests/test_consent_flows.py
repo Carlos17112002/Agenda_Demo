@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.billing.tests.utils import make_plan
 from apps.bookings.tests.test_public_portal import BookingScenarioMixin
 from apps.bookings.tests.utils import local_dt
 from apps.identity.models import Membership
@@ -44,9 +45,10 @@ class SelfSignupConsentTests(TestCase):
         )
 
     def test_signup_records_acceptance(self):
+        plan = make_plan("signup-consent")
         response = self.client.post(
             "/api/v1/auth/register-company/",
-            {**self.payload, "consent": True}, format="json",
+            {**self.payload, "consent": True, "plan": plan.code}, format="json",
         )
         self.assertEqual(response.status_code, 201, response.data)
         acceptance = LegalAcceptance.objects.get(kind=LegalAcceptance.Kind.SELF_SIGNUP)
