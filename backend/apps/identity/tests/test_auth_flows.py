@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -51,6 +51,27 @@ class AuthenticationFlowTests(TestCase):
         self.client.credentials()
         refresh_response = self.client.post("/api/v1/auth/token/refresh/", {"refresh": old_refresh}, format="json")
         self.assertEqual(refresh_response.status_code, 401)
+
+    def test_password_change_revokes_session_opened_in_the_same_second(self):
+        access = RefreshToken.for_user(self.user).access_token
+        self.user.set_password("Another-Strong-Horse-284!")
+        self.user.jwt_valid_after = datetime.fromtimestamp(access["iat"], tz=UTC)
+        self.user.save()
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+
+        self.assertEqual(self.client.get("/api/v1/companies/mine/").status_code, 401)
+
+    def test_sessions_without_password_fingerprint_work_until_revoked(self):
+        access = RefreshToken.for_user(self.user).access_token
+        del access["hash_password"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+        self.assertEqual(self.client.get("/api/v1/companies/mine/").status_code, 200)
+
+        self.user.jwt_valid_after = datetime.fromtimestamp(access["iat"] + 1, tz=UTC)
+        self.user.save()
+
+        self.assertEqual(self.client.get("/api/v1/companies/mine/").status_code, 401)
 
     def test_reset_token_expires(self):
         from django.core import signing
