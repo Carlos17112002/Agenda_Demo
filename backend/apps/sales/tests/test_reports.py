@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.bookings.models import Booking
 from apps.identity.models import Membership, PermissionGrant
-from apps.sales.models import CashSession, Sale
+from apps.sales.models import CashSession, Sale, SaleLine
 from apps.tenancy.tests.utils import make_context, make_membership, make_user, tenant_client
 from apps.workforce.models import WorkerProfile
 
@@ -175,6 +175,21 @@ class ReportApiTests(SalesScenarioMixin, TestCase):
         self.assertIn("Resumen", workbook.sheetnames)
         self.assertIn("Por trabajador", workbook.sheetnames)
         self.assertIn("Ventas por día", workbook.sheetnames)
+
+    def test_export_excel_writes_user_text_as_strings_not_formulas(self):
+        self.company.name = "=1+1"
+        self.company.save(update_fields=["name"])
+        SaleLine.objects.filter(
+            sale_id=self.sale_one["id"], product=self.product,
+        ).update(description="=2+2")
+
+        response = self.export("excel")
+
+        workbook = openpyxl.load_workbook(BytesIO(response.content))
+        self.assertEqual(workbook["Resumen"]["B1"].value, "=1+1")
+        self.assertEqual(workbook["Resumen"]["B1"].data_type, "s")
+        self.assertEqual(workbook["Top productos"]["B2"].value, "=2+2")
+        self.assertEqual(workbook["Top productos"]["B2"].data_type, "s")
 
     def test_export_rejects_unknown_format(self):
         response = self.export("word")
