@@ -248,7 +248,7 @@ def create_sale(*, company, branch, lines, customer=None, warehouse=None, discou
 
 def update_sale(*, sale, actor=None, **changes):
     with transaction.atomic():
-        current = (Sale.objects.select_for_update()
+        current = (Sale.objects.select_for_update(of=("self",))
                    .select_related("customer", "warehouse", "branch").get(pk=sale.pk))
         if current.status != Sale.Status.DRAFT:
             raise InvalidSaleState("Solo se puede editar una venta en borrador.")
@@ -281,7 +281,7 @@ def update_sale(*, sale, actor=None, **changes):
 
 
 def _lock_open_session(session, company, branch):
-    locked = (CashSession.objects.select_for_update()
+    locked = (CashSession.objects.select_for_update(of=("self",))
               .select_related("branch").get(pk=session.pk))
     if locked.company_id != company.id:
         raise ValidationError({"cash_session": "La caja debe pertenecer a la empresa activa."})
@@ -325,7 +325,7 @@ def _normalize_payments(payments, *, company, branch, total):
 
 def complete_sale(*, sale, payments, actor=None):
     with transaction.atomic():
-        current = (Sale.objects.select_for_update()
+        current = (Sale.objects.select_for_update(of=("self",))
                    .select_related("company", "branch", "warehouse", "customer").get(pk=sale.pk))
         if current.status == Sale.Status.COMPLETED:
             return current
@@ -351,7 +351,7 @@ def complete_sale(*, sale, payments, actor=None):
                 raise InvalidSaleState("La bodega de la venta está inactiva.")
             for line in product_lines:
                 if line.product.track_serials:
-                    record_consumption(
+                    movements = record_consumption(
                         company=current.company, warehouse=current.warehouse,
                         product=line.product, variant=line.variant,
                         kind=InventoryMovement.Kind.SALE, quantity=line.quantity,
@@ -362,7 +362,8 @@ def complete_sale(*, sale, payments, actor=None):
                     )
                     StockSerial.objects.filter(
                         company=current.company, serial__in=line.serials or [],
-                    ).update(sale_line=line)
+                    ).update(sale_line=line, updated_at=timezone.now())
+                    line.unit_cost = movements[0].unit_cost
                 elif line.product.track_batches:
                     movements = record_consumption(
                         company=current.company, warehouse=current.warehouse,
@@ -406,7 +407,7 @@ def complete_sale(*, sale, payments, actor=None):
 
 def cancel_sale(*, sale, actor=None, reason=""):
     with transaction.atomic():
-        current = (Sale.objects.select_for_update()
+        current = (Sale.objects.select_for_update(of=("self",))
                    .select_related("company", "branch", "warehouse").get(pk=sale.pk))
         if current.status == Sale.Status.CANCELED:
             return current
@@ -421,7 +422,7 @@ def cancel_sale(*, sale, actor=None, reason=""):
                         "No se puede anular una venta con efectivo de una caja ya cerrada."
                     )
 
-            salidas = list(InventoryMovement.objects.select_for_update().filter(
+            salidas = list(InventoryMovement.objects.select_for_update(of=("self",)).filter(
                 company=current.company, kind=InventoryMovement.Kind.SALE,
                 reference_type="sale", reference_id=str(current.id),
             ).select_related("batch", "serial", "product", "variant"))
@@ -465,12 +466,12 @@ def return_sale_items(*, sale, lines, reason, actor=None):
     if not lines:
         raise ValidationError({"lines": "Agrega al menos un producto devuelto."})
     with transaction.atomic():
-        current = Sale.objects.select_for_update().select_related("company", "warehouse").get(pk=sale.pk)
+        current = Sale.objects.select_for_update(of=("self",)).select_related("company", "warehouse").get(pk=sale.pk)
         if current.status != Sale.Status.COMPLETED or current.warehouse_id is None:
             raise InvalidSaleState("Solo se pueden devolver productos de ventas completadas con bodega.")
         normalized, seen = [], set()
         for raw in lines:
-            line = SaleLine.objects.select_for_update().select_related(
+            line = SaleLine.objects.select_for_update(of=("self",)).select_related(
                 "product", "variant", "batch",
             ).get(pk=raw["sale_line"].pk)
             if line.sale_id != current.id or line.kind != SaleLine.Kind.PRODUCT:
@@ -577,7 +578,7 @@ def open_cash_session(*, company, branch, opening_amount, notes="", actor=None):
 
 def close_cash_session(*, cash_session, closing_amount, closing_notes="", actor=None):
     with transaction.atomic():
-        current = (CashSession.objects.select_for_update()
+        current = (CashSession.objects.select_for_update(of=("self",))
                    .select_related("company", "branch").get(pk=cash_session.pk))
         if current.status == CashSession.Status.CLOSED:
             return current
@@ -637,8 +638,13 @@ def create_expense(*, company, branch, category, amount, method, cash_session=No
 
 def cancel_expense(*, expense, actor=None, reason=""):
     with transaction.atomic():
-        current = (Expense.objects.select_for_update()
-                   .select_related("cash_session", "company").get(pk=expense.pk))
+        current = (Expense.objects.select_for_update(of=("self",))
+                   .select_related("company").get(pk=expense.pk))
+        if current.cash_session_id is not None:
+            # Keeps the session from closing while its expense is being canceled.
+            current.cash_session = CashSession.objects.select_for_update().get(
+                pk=current.cash_session_id,
+            )
         if current.status == Expense.Status.CANCELED:
             return current
         if (current.method == Expense.Method.CASH and current.cash_session is not None

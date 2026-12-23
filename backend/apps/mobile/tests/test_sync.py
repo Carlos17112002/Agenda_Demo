@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.utils import timezone
@@ -8,9 +9,10 @@ from apps.billing.models import PlanFeature
 from apps.bookings.models import Booking
 from apps.catalog.models import Service
 from apps.customers.models import Customer
-from apps.identity.models import Membership
+from apps.identity.models import Membership, PermissionGrant
 from apps.inventory.models import Product, StockBalance, Warehouse
 from apps.tenancy.models import Branch
+from apps.mobile.views import MobileSyncView
 from apps.workforce.models import WorkerProfile
 
 from apps.billing.tests.utils import BillingScenarioMixin
@@ -182,3 +184,52 @@ class MobileSyncTests(BillingScenarioMixin, TestCase):
         response = self.client.get("/api/v1/mobile/sync/unknown/")
 
         self.assertEqual(response.status_code, 404)
+
+    def _pull(self, url):
+        rows = []
+        while url:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, response.data)
+            rows += [row["id"] for row in response.data["results"]]
+            url = response.data["next"]
+        return rows
+
+    def test_pages_with_identical_timestamps_deliver_every_row_once(self):
+        stamp = timezone.now()
+        Customer.objects.bulk_create([
+            Customer(company=self.company, first_name=f"C{index}") for index in range(7)
+        ])
+        Customer.objects.filter(company=self.company).update(updated_at=stamp)
+
+        with patch.object(MobileSyncView, "page_size", 3):
+            rows = self._pull("/api/v1/mobile/sync/customers/")
+
+        self.assertEqual(len(rows), 8)
+        self.assertEqual(len(set(rows)), 8)
+
+    def test_record_changed_between_pages_does_not_hide_others(self):
+        Customer.objects.bulk_create([
+            Customer(company=self.company, first_name=f"C{index}") for index in range(5)
+        ])
+        expected = {str(pk) for pk in Customer.objects.values_list("pk", flat=True)}
+
+        with patch.object(MobileSyncView, "page_size", 2):
+            first = self.client.get("/api/v1/mobile/sync/customers/")
+            changed = Customer.objects.get(pk=first.data["results"][0]["id"])
+            changed.save()
+            rest = self._pull(first.data["next"])
+
+        received = {row["id"] for row in first.data["results"]} | set(rest)
+        self.assertEqual(received, expected)
+
+    def test_sync_hides_denied_branch(self):
+        client, membership, _ = self.role_client(
+            Membership.Role.MANAGER, "manager-sync@example.com",
+        )
+        PermissionGrant.objects.create(
+            membership=membership, permission="bookings.read", effect="deny",
+            branch=self.branch,
+        )
+        response = client.get("/api/v1/mobile/sync/bookings/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["results"], [])

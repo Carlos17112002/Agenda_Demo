@@ -106,3 +106,19 @@ class SaleTraceabilityTest(InventoryScenarioMixin, TestCase):
         serial.refresh_from_db()
         self.assertEqual(serial.status, StockSerial.Status.IN_STOCK)
         self.assertIsNone(serial.sale_line_id)
+
+    def test_venta_de_serie_guarda_el_costo_del_producto(self):
+        self.product.track_serials = True
+        self.product.save(update_fields=["track_serials"])
+        create_manual_movement(
+            company=self.company, warehouse=self.warehouse, product=self.product,
+            kind=InventoryMovement.Kind.ENTRY, quantity=Decimal("2"),
+            unit_cost=Decimal("1200"), serials=["SN-1", "SN-2"],
+        )
+        sale = create_sale(
+            company=self.company, branch=self.branch, warehouse=self.warehouse,
+            lines=[{"product": self.product, "quantity": Decimal("2"),
+                    "serials": ["SN-1", "SN-2"]}],
+        )
+        complete_sale(sale=sale, payments=[{"method": "card", "amount": sale.total}])
+        self.assertEqual(sale.lines.get().unit_cost, Decimal("1200"))

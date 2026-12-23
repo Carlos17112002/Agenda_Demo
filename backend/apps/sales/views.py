@@ -59,6 +59,7 @@ def _reason(request):
 
 
 class SaleViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = SaleSerializer
     audit_name = "sale"
     http_method_names = ["get", "post", "patch", "head", "options"]
@@ -138,6 +139,7 @@ class SaleViewSet(TenantModelViewSet):
 
 
 class CashSessionViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = CashSessionSerializer
     audit_name = "cash_session"
     http_method_names = ["get", "post", "head", "options"]
@@ -186,6 +188,7 @@ class CashSessionViewSet(TenantModelViewSet):
 
 
 class ExpenseViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = ExpenseSerializer
     audit_name = "expense"
     http_method_names = ["get", "post", "head", "options"]
@@ -241,6 +244,7 @@ class ExpenseViewSet(TenantModelViewSet):
 
 
 class PaymentRecordViewSet(TenantModelViewSet):
+    branch_scope_fields = ("sale__branch_id",)
     serializer_class = PaymentSerializer
     http_method_names = ["get", "head", "options"]
     permission_map = {"list": "payments.read", "retrieve": "payments.read"}
@@ -298,6 +302,7 @@ class CommissionRateViewSet(TenantModelViewSet):
 
 
 class BookingCommissionViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = BookingCommissionSerializer
     http_method_names = ["get", "post", "head", "options"]
     permission_map = {

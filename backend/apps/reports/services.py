@@ -9,6 +9,7 @@ from rest_framework.exceptions import ValidationError
 
 from apps.bookings.models import Booking
 from apps.sales.models import CashSession, Expense, PaymentRecord, Sale, SaleLine
+from apps.tenancy.permissions import exclude_branches
 from apps.workforce.models import WorkerProfile
 
 MONEY_FIELD = DecimalField(max_digits=18, decimal_places=4)
@@ -81,11 +82,13 @@ def _worker_label(worker):
     return f"{worker.first_name} {worker.last_name}".strip() or "Sin nombre"
 
 
-def sales_summary(*, company, date_from=None, date_to=None, branch=None, worker=None):
+def sales_summary(*, company, date_from=None, date_to=None, branch=None, worker=None,
+                  denied_branches=()):
     tzinfo = _timezone_for(branch)
     start, end = _bounds(date_from, date_to, tzinfo)
 
     sales = Sale.objects.filter(company=company, status=Sale.Status.COMPLETED)
+    sales = exclude_branches(sales, denied_branches, ("branch_id",))
     if branch is not None:
         sales = sales.filter(branch=branch)
     if start is not None:
@@ -97,6 +100,7 @@ def sales_summary(*, company, date_from=None, date_to=None, branch=None, worker=
         sales = sales.filter(created_by_id=membership.user_id) if membership else sales.none()
 
     bookings = Booking.objects.filter(company=company)
+    bookings = exclude_branches(bookings, denied_branches, ("branch_id",))
     if branch is not None:
         bookings = bookings.filter(branch=branch)
     if start is not None:
@@ -325,12 +329,13 @@ def sales_summary(*, company, date_from=None, date_to=None, branch=None, worker=
     }
 
 
-def cash_summary(*, company, date_from=None, date_to=None, branch=None):
+def cash_summary(*, company, date_from=None, date_to=None, branch=None, denied_branches=()):
     tzinfo = _timezone_for(branch)
     start, end = _bounds(date_from, date_to, tzinfo)
 
     sessions = (CashSession.objects.filter(company=company)
                .select_related("branch").prefetch_related("payments", "expenses"))
+    sessions = exclude_branches(sessions, denied_branches, ("branch_id",))
     if branch is not None:
         sessions = sessions.filter(branch=branch)
     if start is not None:
@@ -390,6 +395,7 @@ def cash_summary(*, company, date_from=None, date_to=None, branch=None):
         })
 
     expenses = Expense.objects.filter(company=company, status=Expense.Status.ACTIVE)
+    expenses = exclude_branches(expenses, denied_branches, ("branch_id",))
     if branch is not None:
         expenses = expenses.filter(branch=branch)
     if start is not None:

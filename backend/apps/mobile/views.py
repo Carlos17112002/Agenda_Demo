@@ -1,9 +1,13 @@
+import uuid
+
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.utils.urls import replace_query_param
 from rest_framework.views import APIView
 
 from apps.billing.gating import current_subscription
@@ -17,7 +21,7 @@ from apps.tenancy.branding import branding_payload
 from apps.tenancy.models import Branch, Company
 from apps.tenancy.permissions import (
     HasTenantContext, HasTenantPermission, PERMISSION_CATALOG,
-    effective_permissions, role_defaults_payload,
+    denied_branch_ids, effective_permissions, exclude_branches, role_defaults_payload,
 )
 from apps.tenancy.serializers import BranchSerializer
 from apps.workforce.models import WorkerProfile
@@ -142,6 +146,13 @@ class MobileBootstrapView(APIView):
 
 
 class MobileSyncView(APIView):
+    """Incremental sync paged by (cursor, id).
+
+    Page numbers would skip rows when a record changes between two requests, so
+    ``next`` carries the last cursor and id already delivered instead.
+    """
+
+    page_size = 200
     permission_classes = [IsAuthenticated, HasTenantContext, HasTenantPermission]
 
     def get_required_tenant_permission(self):
@@ -175,12 +186,29 @@ class MobileSyncView(APIView):
         if (resource == "bookings" and membership
                 and membership.role == Membership.Role.WORKER):
             queryset = queryset.filter(worker__membership=membership)
+        queryset = exclude_branches(
+            queryset,
+            denied_branch_ids(membership, self.get_required_tenant_permission()),
+            config.branch_fields,
+        )
+        after_id = self._parse_after_id(request.query_params.get("after_id"))
         if since is not None:
-            queryset = queryset.filter(**{f"{config.cursor_field}__gt": since})
+            newer = Q(**{f"{config.cursor_field}__gt": since})
+            if after_id is not None:
+                newer |= Q(**{config.cursor_field: since, "id__gt": after_id})
+            queryset = queryset.filter(newer)
         queryset = queryset.order_by(config.cursor_field, "id")
 
-        paginator = PageNumberPagination()
-        page = paginator.paginate_queryset(queryset, request, view=self)
+        rows = list(queryset[:self.page_size + 1])
+        page = rows[:self.page_size]
+        next_link = None
+        if len(rows) > self.page_size:
+            last = page[-1]
+            next_link = replace_query_param(
+                request.build_absolute_uri(), "since",
+                getattr(last, config.cursor_field).isoformat(),
+            )
+            next_link = replace_query_param(next_link, "after_id", str(last.pk))
         data = config.serializer(page, many=True, context={"request": request}).data
         server_time = timezone.now()
         cursor_values = [getattr(obj, config.cursor_field) for obj in page]
@@ -193,11 +221,20 @@ class MobileSyncView(APIView):
             "server_time": server_time.isoformat(),
             "since": since.isoformat() if since else None,
             "next_since": next_since.isoformat(),
-            "count": paginator.page.paginator.count,
-            "next": paginator.get_next_link(),
-            "previous": paginator.get_previous_link(),
+            "count": queryset.count(),
+            "next": next_link,
+            "previous": None,
             "results": data,
         })
+
+    @staticmethod
+    def _parse_after_id(raw):
+        if not raw:
+            return None
+        try:
+            return uuid.UUID(raw)
+        except ValueError as error:
+            raise ValidationError({"after_id": "Identificador inválido."}) from error
 
     @staticmethod
     def _parse_since(raw):

@@ -1,3 +1,5 @@
+import uuid
+
 from django.db.models import Q
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
@@ -86,6 +88,53 @@ def has_tenant_permission(membership, required, branch_id=None, customer_id=None
     return "*" in defaults or required in defaults
 
 
+def denied_branch_ids(membership, required):
+    """Branches where an explicit deny blocks ``required`` for this membership."""
+    if membership is None or not required:
+        return set()
+    return set(
+        membership.permission_grants.filter(
+            permission=required, effect="deny", branch__isnull=False,
+        ).values_list("branch_id", flat=True)
+    )
+
+
+def exclude_branches(queryset, branch_ids, fields):
+    """Drop rows tied to any denied branch; rows without a branch stay visible."""
+    if branch_ids:
+        for field in fields:
+            queryset = queryset.exclude(**{f"{field}__in": branch_ids})
+    return queryset
+
+
+def _as_uuids(values):
+    parsed = set()
+    for value in values:
+        try:
+            parsed.add(uuid.UUID(str(value)))
+        except ValueError:
+            continue  # the serializer or view reports malformed identifiers
+    return parsed
+
+
+def _targets_denied_branch(request, tenant, denied):
+    """Whether the request names a denied branch, directly or through a warehouse."""
+    sources = [getattr(request, "data", None), getattr(request, "query_params", None)]
+    sources = [source for source in sources if hasattr(source, "get")]
+    if _as_uuids(source.get("branch") for source in sources) & denied:
+        return True
+    warehouse_ids = _as_uuids(
+        source.get(key) for source in sources
+        for key in ("warehouse", "from_warehouse", "to_warehouse")
+    )
+    if not warehouse_ids:
+        return False
+    from apps.inventory.models import Warehouse
+    return Warehouse.objects.filter(
+        company=tenant, pk__in=warehouse_ids, branch_id__in=denied,
+    ).exists()
+
+
 def effective_permissions(membership):
     """Global permissions for navigation; branch-scoped grants are still enforced per request."""
     defaults = ROLE_DEFAULTS.get(membership.role, set())
@@ -158,6 +207,9 @@ class HasTenantPermission(BasePermission):
         if not has_tenant_permission(
             membership, required, branch_id, customer_id=customer_id,
         ):
+            return False
+        denied = denied_branch_ids(membership, required)
+        if denied and _targets_denied_branch(request, tenant, denied):
             return False
         from apps.billing.gating import enforce_tenant_billing
         enforce_tenant_billing(tenant, required)
