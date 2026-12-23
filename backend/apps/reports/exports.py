@@ -219,31 +219,38 @@ def build_pdf(*, company, sales, cash, branch, worker):
 
 def _sheet(workbook, title, headers, rows):
     sheet = workbook.create_sheet(title=title)
-    sheet.append(headers)
+    _append_excel_row(sheet, headers)
     for cell in sheet[1]:
         cell.font = Font(bold=True)
     for row in rows:
-        sheet.append(row)
+        _append_excel_row(sheet, row)
     for index in range(1, len(headers) + 1):
         sheet.column_dimensions[get_column_letter(index)].width = 20
     sheet.freeze_panes = "A2"
     return sheet
 
 
+def _append_excel_row(sheet, row):
+    sheet.append(row)
+    for cell in sheet[sheet.max_row]:
+        if isinstance(cell.value, str):
+            cell.data_type = "s"
+
+
 def build_excel(*, company, sales, cash):
     workbook = openpyxl.Workbook()
     summary = workbook.active
     summary.title = "Resumen"
-    summary.append(["Informe", company.name])
-    summary.append(["Período", _range_label(sales)])
-    summary.append(["Local", sales["range"]["branch"] or "todos"])
-    summary.append(["Generado", timezone.localtime().strftime("%d-%m-%Y %H:%M")])
-    summary.append([])
-    summary.append(["Concepto", "Valor"])
+    _append_excel_row(summary, ["Informe", company.name])
+    _append_excel_row(summary, ["Período", _range_label(sales)])
+    _append_excel_row(summary, ["Local", sales["range"]["branch"] or "todos"])
+    _append_excel_row(summary, ["Generado", timezone.localtime().strftime("%d-%m-%Y %H:%M")])
+    _append_excel_row(summary, [])
+    _append_excel_row(summary, ["Concepto", "Valor"])
     for cell in summary[6]:
         cell.font = Font(bold=True)
     for label, value in _summary_rows(sales, cash):
-        summary.append([label, value])
+        _append_excel_row(summary, [label, value])
     summary.column_dimensions["A"].width = 28
     summary.column_dimensions["B"].width = 24
     summary.freeze_panes = "A7"

@@ -139,7 +139,104 @@ SessionSnapshot _session(String companyId) => SessionSnapshot(
   companyName: companyId == 'a' ? 'Empresa A' : 'Empresa B',
 );
 
+/// Entrega [total] reservas en páginas y registra las consultas recibidas.
+class _PagedApi extends _CompanySwitchApi {
+  _PagedApi(this.total);
+
+  int total;
+  static const pageSize = 50;
+  final List<Map<String, String>> syncQueries = [];
+
+  @override
+  Future<Map<String, dynamic>> getMap(
+    String path, {
+    Map<String, String>? query,
+  }) async {
+    if (path != '/api/v1/mobile/sync/bookings/') {
+      return super.getMap(path, query: query);
+    }
+    syncQueries.add({...?query});
+    final offset = int.parse(query?['offset'] ?? '0');
+    final since = DateTime.tryParse(query?['since'] ?? '');
+    final rows = [
+      for (var i = 0; i < total; i++)
+        if (since == null || _stamp(i).isAfter(since))
+          {
+            'id': 'b$i',
+            'start_at': '2026-01-02T10:00:00Z',
+            'end_at': '2026-01-02T11:00:00Z',
+            'status': 'scheduled',
+            'service_name': 'Corte',
+          },
+    ];
+    final end = offset + pageSize;
+    return {
+      'results': rows.skip(offset).take(pageSize).toList(),
+      'next_since': _stamp(total - 1).toIso8601String(),
+      'next': end < rows.length
+          ? 'http://fake$path?offset=$end${since == null ? '' : '&since=${query!['since']}'}'
+          : null,
+    };
+  }
+
+  static DateTime _stamp(int i) =>
+      DateTime.utc(2026).add(Duration(minutes: i));
+}
+
 void main() {
+  test('sync receives every page, including the newest records', () async {
+    final api = _PagedApi(1101);
+    final state = AppState(
+      api: api,
+      store: await LocalStore.memory(),
+      sessions: _MemorySessions(_session('a')),
+    );
+
+    await state.bootstrapApp();
+
+    expect(state.bookings, hasLength(1101));
+    expect(state.bookings.map((booking) => booking.id), contains('b1100'));
+  });
+
+  test('later syncs only request changes and keep cached records', () async {
+    final api = _PagedApi(120);
+    final state = AppState(
+      api: api,
+      store: await LocalStore.memory(),
+      sessions: _MemorySessions(_session('a')),
+    );
+    await state.bootstrapApp();
+    api.syncQueries.clear();
+    api.total = 121;
+
+    await state.syncResource('bookings');
+
+    expect(api.syncQueries, hasLength(1));
+    expect(api.syncQueries.single, contains('since'));
+    expect(state.bookings, hasLength(121));
+  });
+
+  test('a daily full sync drops records deleted on the server', () async {
+    final api = _PagedApi(3);
+    final store = await LocalStore.memory();
+    final state = AppState(
+      api: api,
+      store: store,
+      sessions: _MemorySessions(_session('a')),
+    );
+    await state.bootstrapApp();
+    await store.saveMeta('full_sync:a:bookings', {
+      'at': DateTime.now()
+          .subtract(const Duration(hours: 25))
+          .toIso8601String(),
+    });
+    api.total = 2;
+
+    await state.syncResource('bookings');
+
+    expect(state.bookings, hasLength(2));
+  });
+
   test('selecting another company switches the tenant context', () async {
     final store = await LocalStore.memory();
     final api = _CompanySwitchApi();

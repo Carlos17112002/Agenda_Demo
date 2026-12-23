@@ -56,6 +56,7 @@ class WorkerProfileViewSet(TenantModelViewSet):
 
 
 class WorkingHoursViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = WorkingHoursSerializer
     audit_name = "working_hours"
     permission_map = {**WORKFORCE_READ, **WORKFORCE_WRITE}
@@ -73,6 +74,7 @@ class WorkingHoursViewSet(TenantModelViewSet):
 
 
 class TimeOffViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = TimeOffSerializer
     audit_name = "time_off"
     permission_map = {**WORKFORCE_READ, **WORKFORCE_WRITE}
@@ -90,6 +92,7 @@ class TimeOffViewSet(TenantModelViewSet):
 
 
 class BreakViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = BreakSerializer
     audit_name = "break"
     permission_map = {**WORKFORCE_READ, **WORKFORCE_WRITE}
@@ -107,6 +110,7 @@ class BreakViewSet(TenantModelViewSet):
 
 
 class BlockedSlotViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = BlockedSlotSerializer
     audit_name = "blocked_slot"
     permission_map = {**WORKFORCE_READ, **WORKFORCE_WRITE}
@@ -124,6 +128,7 @@ class BlockedSlotViewSet(TenantModelViewSet):
 
 
 class BranchClosureViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = BranchClosureSerializer
     audit_name = "branch_closure"
     permission_map = {"list": "workforce.read", "retrieve": "workforce.read",

@@ -122,6 +122,7 @@ class ServiceConsentAcceptanceSerializer(serializers.ModelSerializer):
 
 
 class ServiceConsentAcceptanceViewSet(TenantModelViewSet):
+    branch_scope_fields = ("booking__branch_id",)
     serializer_class = ServiceConsentAcceptanceSerializer
     http_method_names = ["get", "head", "options"]
     permission_map = {"list": "customers.read", "retrieve": "customers.read"}

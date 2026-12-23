@@ -201,7 +201,9 @@ def record_movement(*, company, warehouse, product, kind, direction, quantity, u
         )
         if batch is not None:
             delta = quantity if direction == InventoryMovement.Direction.IN else -quantity
-            StockBatch.objects.filter(pk=batch.pk).update(quantity=F("quantity") + delta)
+            StockBatch.objects.filter(pk=batch.pk).update(
+                quantity=F("quantity") + delta, updated_at=timezone.now(),
+            )
     return movement
 
 
@@ -350,7 +352,7 @@ def consume_booking_recipe(*, booking, actor=None):
     """Consume each snapshotted recipe line once when a booking is completed."""
     with transaction.atomic():
         snapshots = list(
-            ServiceRecipeSnapshot.objects.select_for_update()
+            ServiceRecipeSnapshot.objects.select_for_update(of=("self",))
             .select_related("warehouse", "product", "variant")
             .filter(company=booking.company, booking=booking)
             .order_by("created_at", "id")
@@ -366,7 +368,7 @@ def consume_booking_recipe(*, booking, actor=None):
                 product=snapshot.product, variant=snapshot.variant,
                 kind=InventoryMovement.Kind.SERVICE_CONSUMPTION,
                 quantity=snapshot.quantity, reference_type="booking",
-                reference_id=f"{booking.id}:{snapshot.id}",
+                reference_id=booking.id,
                 note=f"Consumo automático por {booking.service_name} · reserva {booking.public_code}",
                 actor=actor,
             )
@@ -526,7 +528,7 @@ def receive_purchase_order(*, order, actor=None, receipt_lines=None, note="",
     receipt_lines = receipt_lines or []
     serials_by_line = serials_by_line or {}
     with transaction.atomic():
-        current = (PurchaseOrder.objects.select_for_update()
+        current = (PurchaseOrder.objects.select_for_update(of=("self",))
                    .select_related("company", "supplier", "warehouse").get(pk=order.pk))
         if current.status == PurchaseOrder.Status.RECEIVED:
             return current
@@ -538,7 +540,7 @@ def receive_purchase_order(*, order, actor=None, receipt_lines=None, note="",
         lines = {
             line.id: line
             for line in current.lines.select_related("product", "variant")
-            .select_for_update().order_by("product_id")
+            .select_for_update(of=("self",)).order_by("product_id")
         }
         if not lines:
             raise InventoryError("La orden no tiene líneas.")
@@ -610,14 +612,14 @@ def return_purchase_order(*, order, lines, reason, actor=None):
     if not lines:
         raise ValidationError({"lines": "Agrega al menos una línea devuelta."})
     with transaction.atomic():
-        current = PurchaseOrder.objects.select_for_update().select_related(
+        current = PurchaseOrder.objects.select_for_update(of=("self",)).select_related(
             "company", "supplier", "warehouse",
         ).get(pk=order.pk)
         if current.status in {PurchaseOrder.Status.DRAFT, PurchaseOrder.Status.ORDERED}:
             raise InvalidInventoryState("Solo se puede devolver inventario que ya fue recibido.")
         purchase_lines = {
             line.id: line for line in current.lines.select_related("product", "variant")
-            .select_for_update().order_by("product_id")
+            .select_for_update(of=("self",)).order_by("product_id")
         }
         seen, normalized = set(), []
         for raw in lines:
@@ -814,7 +816,7 @@ def approve_transfer(*, transfer, actor=None):
 
 def dispatch_transfer(*, transfer, actor=None):
     with transaction.atomic():
-        current = (Transfer.objects.select_for_update()
+        current = (Transfer.objects.select_for_update(of=("self",))
                    .select_related("company", "from_warehouse", "to_warehouse").get(pk=transfer.pk))
         if current.status == Transfer.Status.DISPATCHED:
             return current
@@ -865,7 +867,7 @@ def receive_transfer(*, transfer, actor=None, received_lines=None, reason=""):
     received_lines = received_lines or {}
     reason = str(reason or "").strip()
     with transaction.atomic():
-        current = (Transfer.objects.select_for_update()
+        current = (Transfer.objects.select_for_update(of=("self",))
                    .select_related("company", "from_warehouse", "to_warehouse").get(pk=transfer.pk))
         if current.status == Transfer.Status.RECEIVED:
             return current
@@ -963,7 +965,7 @@ def receive_transfer(*, transfer, actor=None, received_lines=None, reason=""):
 
 def cancel_transfer(*, transfer, actor=None, reason=""):
     with transaction.atomic():
-        current = (Transfer.objects.select_for_update()
+        current = (Transfer.objects.select_for_update(of=("self",))
                    .select_related("company", "from_warehouse", "to_warehouse").get(pk=transfer.pk))
         if current.status == Transfer.Status.CANCELED:
             return current
@@ -1090,7 +1092,7 @@ def create_stocktake(*, company, warehouse, lines, notes="", actor=None):
 
 def complete_stocktake(*, stocktake, actor=None):
     with transaction.atomic():
-        current = (Stocktake.objects.select_for_update()
+        current = (Stocktake.objects.select_for_update(of=("self",))
                    .select_related("company", "warehouse").get(pk=stocktake.pk))
         if current.status == Stocktake.Status.COMPLETED:
             return current

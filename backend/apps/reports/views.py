@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 
 from apps.tenancy.authentication import resolve_tenant
 from apps.tenancy.models import Branch
-from apps.tenancy.permissions import HasTenantContext, HasTenantPermission
+from apps.tenancy.permissions import HasTenantContext, HasTenantPermission, denied_branch_ids
 from apps.workforce.models import WorkerProfile
 
 from .exports import build_excel, build_pdf, export_filename
@@ -40,6 +40,10 @@ class ReportView(APIView):
         if branch is None:
             raise ValidationError({"branch": "La sucursal no pertenece a la empresa activa."})
         return branch
+
+    def get_denied_branch_ids(self, tenant):
+        membership = self.request.user.memberships.filter(company=tenant, active=True).first()
+        return denied_branch_ids(membership, self.required_tenant_permission)
 
     def get_worker(self, tenant):
         value = self.request.query_params.get("worker")
@@ -75,6 +79,7 @@ class SalesSummaryView(ReportView):
         date_from, date_to = self.get_range()
         return Response(sales_summary(
             company=tenant, date_from=date_from, date_to=date_to, branch=branch, worker=worker,
+            denied_branches=self.get_denied_branch_ids(tenant),
         ), status=status.HTTP_200_OK)
 
 
@@ -89,11 +94,14 @@ class ReportExportView(ReportView):
         worker = self.get_worker(tenant)
         date_from, date_to = self.get_range()
 
+        denied_branches = self.get_denied_branch_ids(tenant)
         sales = sales_summary(
             company=tenant, date_from=date_from, date_to=date_to, branch=branch, worker=worker,
+            denied_branches=denied_branches,
         )
         cash = cash_summary(
             company=tenant, date_from=date_from, date_to=date_to, branch=branch,
+            denied_branches=denied_branches,
         )
 
         if fmt == "pdf":
@@ -118,4 +126,5 @@ class CashSummaryView(ReportView):
         date_from, date_to = self.get_range()
         return Response(cash_summary(
             company=tenant, date_from=date_from, date_to=date_to, branch=branch,
+            denied_branches=self.get_denied_branch_ids(tenant),
         ), status=status.HTTP_200_OK)

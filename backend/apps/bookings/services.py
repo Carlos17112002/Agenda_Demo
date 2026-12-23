@@ -189,7 +189,7 @@ def reschedule_booking(*, booking, start_at, worker=None, actor=None, reason="")
     _require_future_start(booking.branch, start_at)
 
     with transaction.atomic():
-        current = (Booking.objects.select_for_update()
+        current = (Booking.objects.select_for_update(of=("self",))
                    .select_related("company", "branch", "service", "customer", "worker")
                    .get(pk=booking.pk))
         if current.status not in Booking.ACTIVE_STATUSES:
@@ -235,7 +235,7 @@ TRANSITIONS = {
 def transition_booking(*, booking, action, actor=None, reason=""):
     target, allowed, notification_kind = TRANSITIONS[action]
     with transaction.atomic():
-        current = (Booking.objects.select_for_update()
+        current = (Booking.objects.select_for_update(of=("self",))
                    .select_related("company", "branch", "service", "customer", "worker")
                    .get(pk=booking.pk))
         if current.status == target:

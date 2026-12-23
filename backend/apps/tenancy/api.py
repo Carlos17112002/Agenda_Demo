@@ -6,10 +6,36 @@ from rest_framework.response import Response
 
 from .authentication import resolve_tenant
 from .models import Company
-from .permissions import HasTenantContext, HasTenantPermission
+from .permissions import (
+    HasTenantContext,
+    HasTenantPermission,
+    denied_branch_ids,
+    exclude_branches,
+)
 
 
-class TenantModelViewSet(viewsets.ModelViewSet):
+class BranchScopedMixin:
+    """Hide rows of branches where the member has an explicit deny.
+
+    ``branch_scope_fields`` lists the lookups that reach the row's branch id.
+    """
+
+    branch_scope_fields = ()
+
+    def get_denied_branch_ids(self):
+        membership = self.request.user.memberships.filter(
+            company=self.get_tenant(), active=True,
+        ).first()
+        return denied_branch_ids(membership, self.get_required_tenant_permission())
+
+    def restrict_to_allowed_branches(self, queryset, fields=None):
+        fields = fields or self.branch_scope_fields
+        if not fields:
+            return queryset
+        return exclude_branches(queryset, self.get_denied_branch_ids(), fields)
+
+
+class TenantModelViewSet(BranchScopedMixin, viewsets.ModelViewSet):
     """Tenant-scoped CRUD with per-action permissions, audit trail and soft delete."""
 
     permission_classes = [permissions.IsAuthenticated, HasTenantContext, HasTenantPermission]
@@ -30,7 +56,7 @@ class TenantModelViewSet(viewsets.ModelViewSet):
         return tenant
 
     def get_queryset(self):
-        return self.queryset_for_tenant(self.get_tenant())
+        return self.restrict_to_allowed_branches(self.queryset_for_tenant(self.get_tenant()))
 
     def queryset_for_tenant(self, tenant):
         return self.queryset.filter(company=tenant)
@@ -51,8 +77,13 @@ class TenantModelViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         with transaction.atomic():
             current = serializer.instance
-            will_be_active = serializer.validated_data.get("active", current.active)
-            if self.plan_limit_feature and will_be_active and not current.active:
+            # Only models with a plan limit are guaranteed to have an ``active`` field.
+            reactivates = (
+                self.plan_limit_feature
+                and not current.active
+                and serializer.validated_data.get("active", False)
+            )
+            if reactivates:
                 tenant = self.get_tenant()
                 Company.objects.select_for_update().get(pk=tenant.pk)
                 from apps.billing.gating import enforce_plan_limit
@@ -65,7 +96,9 @@ class TenantModelViewSet(viewsets.ModelViewSet):
         with transaction.atomic():
             Company.objects.select_for_update().get(pk=tenant.pk)
             model = self.queryset_for_tenant(tenant).model
-            instances = list(model.objects.filter(company=tenant, pk__in=ids))
+            instances = list(self.restrict_to_allowed_branches(
+                model.objects.filter(company=tenant, pk__in=ids),
+            ))
             if len(instances) != len(ids):
                 raise NotFound("Uno o más registros no existen en la empresa activa.")
 

@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIClient
+from apps.billing.tests.utils import make_plan
 from apps.identity.models import Membership, PermissionGrant, User
 from apps.tenancy.middleware import TenantContextMiddleware
 from apps.tenancy.mixins import TenantQuerysetMixin
@@ -146,10 +147,11 @@ class TenantIsolationTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_company_registration_atomically_creates_owner_and_membership(self):
+        plan = make_plan("signup-isolation")
         response = APIClient().post("/api/v1/auth/register-company/", {
             "company_name": "Nuevo negocio", "slug": "nuevo-negocio", "email": "owner@example.com",
             "password": "Strong-Horse-Battery-483!", "first_name": "Dueña",
-            "consent": True,
+            "consent": True, "plan": plan.code,
         }, format="json")
         self.assertEqual(response.status_code, 201, response.data)
         company = Company.objects.get(pk=response.data["company_id"])

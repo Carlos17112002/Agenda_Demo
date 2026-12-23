@@ -227,6 +227,7 @@ class TenantContextViewSet(viewsets.GenericViewSet):
 
 
 class BranchViewSet(TenantModelViewSet):
+    branch_scope_fields = ("id",)
     serializer_class = BranchSerializer
     # Solo el propietario crea o modifica sucursales; lectura para cualquier rol con branches.read.
     permission_classes = [

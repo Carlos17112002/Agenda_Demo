@@ -47,6 +47,7 @@ def _day_bounds(day, tz):
 class BookingViewSet(TenantModelViewSet):
     """Staff calendar, conflict-safe booking commands and per-worker availability."""
 
+    branch_scope_fields = ("branch_id",)
     serializer_class = BookingSerializer
     audit_name = "booking"
     http_method_names = ["get", "post", "patch", "head", "options"]

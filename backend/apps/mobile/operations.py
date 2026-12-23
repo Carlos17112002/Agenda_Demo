@@ -66,6 +66,11 @@ def _ensure_permission(membership, permission, branch_id=None):
         raise PermissionDenied("No tienes permiso para ejecutar esta operación.")
 
 
+def _ensure_branch_permission(membership, permission, branch):
+    if branch is not None:
+        _ensure_permission(membership, permission, branch.id)
+
+
 def _load_booking(company, booking_id):
     try:
         return (Booking.objects.select_related("company", "branch", "worker")
@@ -163,6 +168,7 @@ def _asset_create(*, company, membership, user, payload, request):
     data["kind"] = Product.Kind.ASSET
     serializer = ProductSerializer(data=data, context={"request": request})
     serializer.is_valid(raise_exception=True)
+    _ensure_branch_permission(membership, "inventory.write", serializer.validated_data.get("branch"))
     product = serializer.save(company=company)
     record_event(
         company=company, actor=user, action="inventory.asset.created",
@@ -178,6 +184,7 @@ def _asset_update(*, company, membership, user, payload, request):
     ).first()
     if product is None:
         raise NotFound("El objeto no existe en la empresa activa.")
+    _ensure_branch_permission(membership, "inventory.write", product.branch)
     data = {
         key: value for key, value in payload.items()
         if key not in {"company", "product"}
@@ -186,6 +193,7 @@ def _asset_update(*, company, membership, user, payload, request):
         product, data=data, partial=True, context={"request": request},
     )
     serializer.is_valid(raise_exception=True)
+    _ensure_branch_permission(membership, "inventory.write", serializer.validated_data.get("branch"))
     product = serializer.save()
     record_event(
         company=company, actor=user, action="inventory.asset.updated",
@@ -201,6 +209,8 @@ def _document_delete(*, company, membership, user, payload, request):
     ).first()
     if document is None:
         raise NotFound("El documento no existe en la empresa activa.")
+    if document.product is not None:
+        _ensure_branch_permission(membership, "inventory.write", document.product.branch)
     record_event(
         company=company, actor=user, action="inventory.document.deleted",
         instance=document, metadata={"name": document.name},

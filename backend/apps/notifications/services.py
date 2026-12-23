@@ -119,7 +119,7 @@ def send_due_reminders(now=None):
     queued = skipped = 0
     for pk in list(candidates):
         with transaction.atomic():
-            booking = (Booking.objects.select_for_update()
+            booking = (Booking.objects.select_for_update(of=("self",))
                        .select_related("company", "branch", "customer", "worker", "service")
                        .get(pk=pk))
             already = Notification.objects.filter(

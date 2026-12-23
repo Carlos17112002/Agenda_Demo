@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
 
 from apps.audit.services import record_event
-from apps.tenancy.api import TenantModelViewSet
+from apps.tenancy.api import BranchScopedMixin, TenantModelViewSet
 from apps.tenancy.authentication import resolve_tenant
 from apps.tenancy.models import Branch
 from apps.tenancy.permissions import HasTenantContext, HasTenantPermission
@@ -134,7 +134,8 @@ def _safe_csv_text(value):
     return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
 
-class DocumentViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSet):
+class DocumentViewSet(BranchScopedMixin, ListModelMixin, RetrieveModelMixin, GenericViewSet):
+    branch_scope_fields = ("product__branch_id",)
     serializer_class = DocumentSerializer
     parser_classes = [MultiPartParser, FormParser]
     permission_classes = [permissions.IsAuthenticated, HasTenantContext, HasTenantPermission]
@@ -157,7 +158,7 @@ class DocumentViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSet):
         return tenant
 
     def get_queryset(self):
-        return self.queryset_for_tenant(self.get_tenant())
+        return self.restrict_to_allowed_branches(self.queryset_for_tenant(self.get_tenant()))
 
     def queryset_for_tenant(self, tenant):
         queryset = (Document.objects.filter(company=tenant)
@@ -186,6 +187,9 @@ class DocumentViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSet):
             },
         )
         serializer.is_valid(raise_exception=True)
+        product = serializer.validated_data.get("product")
+        if product is not None and product.branch_id in self.get_denied_branch_ids():
+            raise PermissionDenied("No tienes permiso en la sucursal de este objeto.")
         document, created = serializer.save()
         status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
         return Response(
@@ -252,6 +256,7 @@ class CategoryViewSet(TenantModelViewSet):
 
 
 class ProductViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = ProductSerializer
     audit_name = "product"
     soft_delete = True
@@ -329,6 +334,7 @@ class ProductViewSet(TenantModelViewSet):
         queryset = StockBatch.objects.filter(
             company=self.get_tenant(), product=product,
         ).select_related("warehouse", "variant").order_by("expires_on", "lot_code")
+        queryset = self.restrict_to_allowed_branches(queryset, ("warehouse__branch_id",))
         warehouse_id = request.query_params.get("warehouse")
         if warehouse_id:
             queryset = queryset.filter(warehouse_id=warehouse_id)
@@ -340,6 +346,7 @@ class ProductViewSet(TenantModelViewSet):
         queryset = StockSerial.objects.filter(
             company=self.get_tenant(), product=product,
         ).select_related("warehouse", "variant", "batch", "sale_line__sale").order_by("serial")
+        queryset = self.restrict_to_allowed_branches(queryset, ("warehouse__branch_id",))
         return Response(StockSerialSerializer(queryset, many=True).data)
 
     @action(
@@ -459,6 +466,7 @@ class ProductViewSet(TenantModelViewSet):
 
 
 class WarehouseViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id",)
     serializer_class = WarehouseSerializer
     audit_name = "warehouse"
     soft_delete = True
@@ -475,6 +483,7 @@ class WarehouseViewSet(TenantModelViewSet):
 
 
 class ServiceRecipeItemViewSet(TenantModelViewSet):
+    branch_scope_fields = ("branch_id", "warehouse__branch_id",)
     serializer_class = ServiceRecipeItemSerializer
     audit_name = "service_recipe_item"
     permission_map = {**INVENTORY_READ, **INVENTORY_WRITE}
@@ -509,6 +518,7 @@ class SupplierViewSet(TenantModelViewSet):
 
 
 class StockBalanceViewSet(TenantModelViewSet):
+    branch_scope_fields = ("warehouse__branch_id",)
     serializer_class = StockBalanceSerializer
     http_method_names = ["get", "head", "options"]
     permission_map = {
@@ -610,6 +620,8 @@ class StockBalanceViewSet(TenantModelViewSet):
             company=tenant, product__kind=Product.Kind.STOCK,
             created_at__date__gte=date_from, created_at__date__lte=date_to,
         )
+        balance_query = self.restrict_to_allowed_branches(balance_query)
+        movement_query = self.restrict_to_allowed_branches(movement_query)
         if warehouse:
             balance_query = balance_query.filter(warehouse=warehouse)
             movement_query = movement_query.filter(warehouse=warehouse)
@@ -738,6 +750,7 @@ class StockBalanceViewSet(TenantModelViewSet):
 
 
 class StockBatchViewSet(TenantModelViewSet):
+    branch_scope_fields = ("warehouse__branch_id",)
     serializer_class = StockBatchSerializer
     http_method_names = ["get", "head", "options"]
     permission_map = {
@@ -776,6 +789,7 @@ class StockBatchViewSet(TenantModelViewSet):
 
 
 class StockSerialViewSet(TenantModelViewSet):
+    branch_scope_fields = ("warehouse__branch_id",)
     serializer_class = StockSerialSerializer
     http_method_names = ["get", "head", "options"]
     permission_map = {
@@ -804,6 +818,7 @@ class StockSerialViewSet(TenantModelViewSet):
 
 
 class InventoryMovementViewSet(TenantModelViewSet):
+    branch_scope_fields = ("warehouse__branch_id",)
     serializer_class = InventoryMovementSerializer
     http_method_names = ["get", "post", "head", "options"]
     permission_map = {
@@ -847,6 +862,7 @@ class InventoryMovementViewSet(TenantModelViewSet):
 
 
 class PurchaseOrderViewSet(TenantModelViewSet):
+    branch_scope_fields = ("warehouse__branch_id",)
     serializer_class = PurchaseOrderSerializer
     audit_name = "purchase_order"
     http_method_names = ["get", "post", "patch", "head", "options"]
@@ -992,6 +1008,7 @@ class PurchaseOrderViewSet(TenantModelViewSet):
 
 
 class TransferViewSet(TenantModelViewSet):
+    branch_scope_fields = ("from_warehouse__branch_id", "to_warehouse__branch_id",)
     serializer_class = TransferSerializer
     audit_name = "transfer"
     http_method_names = ["get", "post", "head", "options"]
@@ -1071,6 +1088,7 @@ class TransferViewSet(TenantModelViewSet):
 
 
 class StocktakeViewSet(TenantModelViewSet):
+    branch_scope_fields = ("warehouse__branch_id",)
     serializer_class = StocktakeSerializer
     audit_name = "stocktake"
     http_method_names = ["get", "post", "head", "options"]

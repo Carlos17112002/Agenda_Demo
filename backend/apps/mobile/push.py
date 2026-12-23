@@ -42,7 +42,7 @@ def active_tokens(company, user):
 def _send(message, tokens):
     provider = getattr(settings, "MOBILE_PUSH_PROVIDER", "console")
     if provider == "console":
-        logger.info("push console %s -> %s: %s", message.user_id, tokens, message.title)
+        logger.info("push console user=%s recipients=%d", message.user_id, len(tokens))
         return provider, None
     url = getattr(settings, "MOBILE_PUSH_WEBHOOK_URL", "")
     if not url:

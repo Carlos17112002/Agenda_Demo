@@ -194,12 +194,16 @@ class MobileNotificationTests(BillingScenarioMixin, TestCase):
             title="Con dispositivo",
         )
 
-        deliver_push(message.pk)
+        with self.assertLogs("apps.mobile.push", level="INFO") as captured:
+            deliver_push(message.pk)
 
         message.refresh_from_db()
         self.assertEqual(message.status, PushMessage.Status.SENT)
         self.assertEqual(message.provider, "console")
         self.assertIsNotNone(message.sent_at)
+        logged = "\n".join(captured.output)
+        self.assertIn("recipients=1", logged)
+        self.assertNotIn("token-1", logged)
 
     def test_notification_center_stays_reachable_with_expired_subscription(self):
         Subscription.objects.filter(company=self.company).update(ended_at=timezone.now())

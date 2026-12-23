@@ -625,36 +625,72 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  static const _syncOverlap = Duration(minutes: 5);
+  static const _fullSyncInterval = Duration(hours: 24);
+
+  static String _fullSyncKey(String companyId, String resource) =>
+      'full_sync:$companyId:$resource';
+
+  /// Trae solo los cambios desde el último cursor. Una vez al día recarga todo
+  /// para quitar registros borrados y refrescar datos derivados.
   Future<void> syncResource(String resource) async {
     final companyId = activeCompanyId;
     if (companyId == null) return;
+    final startedAt = DateTime.now();
+    final cached = await store.readCache(resource, companyId: companyId);
+    final fullSyncKey = _fullSyncKey(companyId, resource);
+    final lastFull = DateTime.tryParse(
+      '${(await store.readMeta(fullSyncKey))?['at']}',
+    );
+    final cursor = DateTime.tryParse(cached.cursor ?? '');
+    final incremental =
+        cursor != null &&
+        lastFull != null &&
+        startedAt.difference(lastFull).abs() < _fullSyncInterval;
+
     var path = '/api/v1/mobile/sync/$resource/';
-    var query = <String, String>{};
+    // El margen cubre cambios confirmados tarde o con la misma marca de tiempo.
+    var query = incremental
+        ? {'since': cursor.toUtc().subtract(_syncOverlap).toIso8601String()}
+        : <String, String>{};
     String? nextSince;
-    for (var page = 0; page < 20; page++) {
+    final items = <Map<String, dynamic>>[];
+    final visited = <String>{};
+    while (true) {
       final data = await api.getMap(path, query: query);
       final results = data['results'];
-      final items = results is List
-          ? results
-                .whereType<Map>()
-                .map(
-                  (item) => item.map((key, value) => MapEntry('$key', value)),
-                )
-                .toList()
-          : <Map<String, dynamic>>[];
+      if (results is List) {
+        items.addAll(
+          results.whereType<Map>().map(
+            (item) => item.map((key, value) => MapEntry('$key', value)),
+          ),
+        );
+      }
       nextSince = data['next_since']?.toString() ?? nextSince;
+      final next = data['next']?.toString();
+      if (next == null || next.isEmpty || !visited.add(next)) break;
+      final nextUri = Uri.tryParse(next);
+      if (nextUri == null) break;
+      path = nextUri.path;
+      query = nextUri.queryParameters;
+    }
+
+    if (incremental) {
+      final latest = DateTime.tryParse(nextSince ?? '');
       await store.mergeCache(
+        resource,
+        items,
+        companyId: companyId,
+        cursor: latest != null && latest.isAfter(cursor) ? nextSince : null,
+      );
+    } else {
+      await store.replaceCache(
         resource,
         items,
         companyId: companyId,
         cursor: nextSince,
       );
-      final next = data['next']?.toString();
-      if (next == null || next.isEmpty) break;
-      final nextUri = Uri.tryParse(next);
-      if (nextUri == null) break;
-      path = nextUri.path;
-      query = nextUri.queryParameters;
+      await store.saveMeta(fullSyncKey, {'at': startedAt.toIso8601String()});
     }
     await _loadCachedData();
   }

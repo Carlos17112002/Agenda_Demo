@@ -30,11 +30,12 @@ class SyncResource:
     cursor_field: str = "updated_at"
     select_related: tuple = ()
     prefetch_related: tuple = ()
+    branch_fields: tuple = ()
 
 
 SYNC_REGISTRY = {
     "branches": SyncResource(
-        Branch, BranchSerializer, ("branches.read",),
+        Branch, BranchSerializer, ("branches.read",), branch_fields=("id",),
     ),
     "services": SyncResource(
         Service, ServiceSerializer, ("catalog.read",), feature="catalog",
@@ -50,15 +51,16 @@ SYNC_REGISTRY = {
     "bookings": SyncResource(
         Booking, BookingSerializer, ("bookings.read", "bookings.own.read"),
         feature="bookings",
-        select_related=("branch", "customer", "service", "worker"),
+        select_related=("branch", "customer", "service", "worker", "recurrence_series"),
+        branch_fields=("branch_id",),
     ),
     "products": SyncResource(
         Product, ProductSerializer, ("inventory.read",), feature="inventory",
-        select_related=("category",),
+        select_related=("category",), branch_fields=("branch_id",),
     ),
     "product_variants": SyncResource(
         ProductVariant, ProductVariantSerializer, ("inventory.read",), feature="inventory",
-        select_related=("product",),
+        select_related=("product",), branch_fields=("product__branch_id",),
     ),
     "categories": SyncResource(
         Category, CategorySerializer, ("inventory.read",), feature="inventory",
@@ -68,27 +70,31 @@ SYNC_REGISTRY = {
     ),
     "documents": SyncResource(
         Document, DocumentSerializer, ("inventory.read",), feature="inventory",
-        select_related=("product", "uploaded_by"),
+        select_related=("product", "uploaded_by"), branch_fields=("product__branch_id",),
     ),
     "warehouses": SyncResource(
         Warehouse, WarehouseSerializer, ("inventory.read",), feature="inventory",
-        select_related=("branch",),
+        select_related=("branch",), branch_fields=("branch_id",),
     ),
     "stock": SyncResource(
         StockBalance, StockBalanceSerializer, ("inventory.read",), feature="inventory",
         select_related=("warehouse", "product", "variant"),
+        branch_fields=("warehouse__branch_id",),
     ),
     "movements": SyncResource(
         InventoryMovement, InventoryMovementSerializer, ("inventory.read",),
         feature="inventory", cursor_field="created_at",
         select_related=("warehouse", "product", "variant", "actor"),
+        branch_fields=("warehouse__branch_id",),
     ),
     "batches": SyncResource(
         StockBatch, StockBatchSerializer, ("inventory.read",), feature="inventory",
         select_related=("warehouse", "product", "variant"),
+        branch_fields=("warehouse__branch_id",),
     ),
     "serials": SyncResource(
         StockSerial, StockSerialSerializer, ("inventory.read",), feature="inventory",
         select_related=("warehouse", "product", "variant", "batch", "sale_line__sale"),
+        branch_fields=("warehouse__branch_id",),
     ),
 }
