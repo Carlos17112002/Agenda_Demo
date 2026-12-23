@@ -47,7 +47,25 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt
       - run: python manage.py check
-      - run: python manage.py test
+      - name: Ejecutar pruebas
+        shell: bash
+        run: python manage.py test 2>&1 | tee "$RUNNER_TEMP/pruebas.log"
+      - name: Mostrar pruebas fallidas
+        if: failure()
+        run: |
+          python - "$RUNNER_TEMP/pruebas.log" <<'PY'
+          import re, sys
+          try:
+              log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+          except FileNotFoundError:
+              sys.exit()
+          for block in re.split(r"^={70}\n", log, flags=re.M)[1:]:
+              title, _, detail = block.partition("\n")
+              detail = re.split(r"^-{70}\nRan ", detail, flags=re.M)[0].strip()[-3000:]
+              title = title.replace("%", "%25").replace(":", "%3A").replace(",", "%2C")
+              detail = detail.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+              print(f"::error title={title}::{detail}")
+          PY
 
   web:
     runs-on: ubuntu-latest
