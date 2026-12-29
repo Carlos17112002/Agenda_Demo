@@ -194,7 +194,12 @@ export function CustomerFormDialog({
           </Field>
         ) : null}
 
-        <Field label="Notas" htmlFor="customer-notes" error={errors.notes?.message}>
+        <Field
+          label="Notas internas"
+          htmlFor="customer-notes"
+          error={errors.notes?.message}
+          hint="El equipo las ve al abrir sus reservas; el cliente no. Los datos de salud van en la ficha médica."
+        >
           <Textarea id="customer-notes" rows={3} {...register('notes')} />
         </Field>
 

@@ -92,6 +92,8 @@ export function createCustomersApi(client: ApiClient) {
     list: (params: CustomerListParams = {}) =>
       client.get<Paginated<Customer>>('/api/v1/customers/', { ...params }),
 
+    get: (id: UUID) => client.get<Customer>(`/api/v1/customers/${id}/`),
+
     winBack: (params: WinBackParams) =>
       client.get<Paginated<WinBackCustomer>>('/api/v1/customers/win-back/', { ...params }),
 

@@ -17,6 +17,7 @@ import { BOOKING_STATUS_LABELS, formatMoney } from '../../lib/format';
 import { bookingMessage, whatsappLink } from '../../lib/whatsapp';
 import { WhatsAppLink } from '../../components/ui/WhatsAppLink';
 import { BookingPackageSection } from './BookingPackageSection';
+import { CustomerNotes } from './CustomerNotes';
 
 type Props = {
   booking: Booking | null;
@@ -292,6 +293,8 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
         </p>
       ) : null}
 
+      <CustomerNotes key={`notes-${booking.id}`} customerId={booking.customer} />
+
       <BookingPackageSection
         key={booking.id}
         booking={booking}
@@ -325,7 +328,7 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
 
       {canWrite ? (
         <div className="mt-4">
-          <Field label="Notas" htmlFor="booking-detail-notes">
+          <Field label="Notas de la reserva" htmlFor="booking-detail-notes">
             <Textarea
               id="booking-detail-notes"
               rows={2}
@@ -345,7 +348,7 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
         </div>
       ) : (
         <p className="mt-4 text-sm text-ink">
-          <span className="text-muted">Notas: </span>
+          <span className="text-muted">Notas de la reserva: </span>
           {booking.notes || 'Sin notas'}
         </p>
       )}
