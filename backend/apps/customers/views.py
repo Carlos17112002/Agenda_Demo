@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Subquery, TextField
+from django.db.models import Count, Exists, Max, OuterRef, Q, Subquery, TextField
 from django.db.models.functions import Cast
 from django.utils import timezone
 from rest_framework.decorators import action
@@ -141,12 +141,27 @@ class CustomerViewSet(TenantModelViewSet):
             )
         return Response({"win_back_contacted_at": customer.win_back_contacted_at})
 
+    @staticmethod
+    def _booking_summary(bookings):
+        """Counts over every booking the member may read, not only the listed ones."""
+        now = timezone.now()
+        kept = ~Q(status__in=[Booking.Status.CANCELED, Booking.Status.NO_SHOW])
+        # Many teams never close past bookings, so a past one counts as a visit.
+        visited = kept & (Q(start_at__lte=now) | Q(status=Booking.Status.COMPLETED))
+        return bookings.order_by().aggregate(
+            visits=Count("id", filter=visited),
+            no_shows=Count("id", filter=Q(status=Booking.Status.NO_SHOW)),
+            canceled=Count("id", filter=Q(status=Booking.Status.CANCELED)),
+            last_visit_at=Max("start_at", filter=visited),
+        )
+
     @action(detail=True, methods=["get"])
     def history(self, request, pk=None):
         customer = self.get_object()
         tenant = self.get_tenant()
         membership = request.user.memberships.filter(company=tenant, active=True).first()
         events = []
+        booking_summary = None
 
         booking_permission = (
             "bookings.own.read" if membership and membership.role == "worker"
@@ -163,6 +178,9 @@ class CustomerViewSet(TenantModelViewSet):
             )
             if membership.role == "worker":
                 bookings = bookings.filter(worker__membership=membership)
+            booking_summary = self._booking_summary(
+                bookings.exclude(branch_id__in=denied_branch_ids(membership, booking_permission)),
+            )
             visible_bookings = [
                 booking for booking in bookings.order_by("-start_at")[:200]
                 if has_tenant_permission(membership, booking_permission, booking.branch_id)
@@ -202,7 +220,9 @@ class CustomerViewSet(TenantModelViewSet):
             reverse=True,
         )
         events = events[:50]
-        return Response({"events": events, "count": len(events)})
+        return Response({
+            "events": events, "count": len(events), "booking_summary": booking_summary,
+        })
 
     @action(detail=True, methods=["get", "put", "patch"], url_path="medical-record")
     def medical_record(self, request, pk=None):

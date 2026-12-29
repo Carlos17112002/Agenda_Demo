@@ -66,6 +66,21 @@ export type CustomerHistoryEvent = {
   amount: string;
 };
 
+/** Totals of every visible booking; past bookings left open count as visits. */
+export type CustomerBookingSummary = {
+  visits: number;
+  no_shows: number;
+  canceled: number;
+  last_visit_at: ISODateTime | null;
+};
+
+export type CustomerHistory = {
+  events: CustomerHistoryEvent[];
+  count: number;
+  /** Null when the member cannot read bookings. */
+  booking_summary?: CustomerBookingSummary | null;
+};
+
 /** Customer who used to book and has not returned. */
 export type WinBackCustomer = {
   id: UUID;
@@ -110,7 +125,7 @@ export function createCustomersApi(client: ApiClient) {
       client.patch<Customer>(`/api/v1/customers/${id}/`, input),
 
     history: (id: UUID) =>
-      client.get<{ events: CustomerHistoryEvent[]; count: number }>(
+      client.get<CustomerHistory>(
         `/api/v1/customers/${id}/history/`,
       ),
 

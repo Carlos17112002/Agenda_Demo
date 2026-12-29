@@ -22,6 +22,14 @@ beforeEach(() => {
       requests += 1;
       return HttpResponse.json(customer);
     }),
+    http.get(`${URL}history/`, () => {
+      requests += 1;
+      return HttpResponse.json({
+        events: [],
+        count: 0,
+        booking_summary: { visits: 5, no_shows: 1, canceled: 2, last_visit_at: '2026-12-01T15:00:00Z' },
+      });
+    }),
   );
 });
 
@@ -63,6 +71,20 @@ describe('CustomerNotes', () => {
     expect(await screen.findByText('Toma té')).toBeInTheDocument();
     expect(body).toEqual({ notes: 'Toma té' });
     expect(screen.queryByLabelText('Nota interna del cliente')).not.toBeInTheDocument();
+  });
+
+  test('resume visitas, ausencias y cancelaciones', async () => {
+    renderNotes();
+    expect(await screen.findByText('5 visitas')).toBeInTheDocument();
+    expect(screen.getByText('1 ausencia')).toBeInTheDocument();
+    expect(screen.getByText('2 cancelaciones')).toBeInTheDocument();
+  });
+
+  test('si el resumen falla, la nota se ve igual', async () => {
+    server.use(http.get(`${URL}history/`, () => HttpResponse.json({}, { status: 500 })));
+    renderNotes();
+    expect(await screen.findByText('Prefiere la mañana')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   test('si falla al guardar conserva lo escrito', async () => {

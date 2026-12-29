@@ -140,6 +140,49 @@ class CustomerApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual({item["kind"] for item in response.data["events"]}, {"booking", "sale"})
 
+    def test_customer_history_summarizes_visible_bookings(self):
+        customer = Customer.objects.create(company=self.company, first_name="Ana")
+        other = Customer.objects.create(company=self.company, first_name="Eva")
+        north = Branch.objects.create(company=self.company, name="Norte", code="NORTE")
+        worker = WorkerProfile.objects.create(company=self.company, first_name="Paula")
+        service = Service.objects.create(company=self.company, name="Corte", price="12000.00")
+        now = timezone.now()
+        for owner, branch, days, status in (
+            (customer, self.branch, -30, "completed"), (customer, self.branch, -10, "scheduled"),
+            (customer, self.branch, -5, "no_show"), (customer, self.branch, 3, "canceled"),
+            (customer, self.branch, 5, "confirmed"), (customer, north, -1, "completed"),
+            (other, self.branch, -2, "completed"),
+        ):
+            start = now + timedelta(days=days)
+            end = start + timedelta(minutes=30)
+            Booking.objects.create(
+                company=self.company, branch=branch, customer=owner, worker=worker,
+                service=service, status=status, start_at=start, end_at=end,
+                block_start=start, block_end=end, service_name=service.name,
+                duration_minutes=30, price=service.price,
+            )
+
+        def summary():
+            response = self.client.get(f"/api/v1/customers/{customer.id}/history/")
+            self.assertEqual(response.status_code, 200, response.data)
+            return response.data["booking_summary"]
+
+        self.assertEqual(summary(), {
+            "visits": 3, "no_shows": 1, "canceled": 1, "last_visit_at": now - timedelta(days=1),
+        })
+        PermissionGrant.objects.create(
+            membership=self.owner_membership, permission="bookings.read",
+            branch=north, effect=PermissionGrant.Effect.DENY,
+        )
+        self.assertEqual(summary(), {
+            "visits": 2, "no_shows": 1, "canceled": 1, "last_visit_at": now - timedelta(days=10),
+        })
+        PermissionGrant.objects.create(
+            membership=self.owner_membership, permission="bookings.read",
+            effect=PermissionGrant.Effect.DENY,
+        )
+        self.assertIsNone(summary())
+
     def test_customer_history_honors_sales_permission_denials(self):
         customer = Customer.objects.create(company=self.company, first_name="Ana")
         Sale.objects.create(

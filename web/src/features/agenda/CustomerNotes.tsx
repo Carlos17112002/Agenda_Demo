@@ -9,6 +9,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { Button } from '../../components/ui/Button';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { Field, Textarea } from '../../components/ui/Field';
+import { CustomerSummary } from '../customers/CustomerSummary';
 
 /** What the team knows about the customer, next to the booking being attended. */
 export function CustomerNotes({ customerId }: { customerId: UUID }) {
@@ -21,6 +22,12 @@ export function CustomerNotes({ customerId }: { customerId: UUID }) {
   const query = useQuery({
     queryKey: queryKeys.customer(companyId, customerId),
     queryFn: () => customersApi.get(customerId),
+    enabled: Boolean(company) && canRead,
+  });
+  // Extra help: if it fails, the notes are still shown.
+  const history = useQuery({
+    queryKey: queryKeys.customerHistory(companyId, customerId),
+    queryFn: () => customersApi.history(customerId),
     enabled: Boolean(company) && canRead,
   });
   const save = useMutation({
@@ -72,6 +79,7 @@ export function CustomerNotes({ customerId }: { customerId: UUID }) {
           ))}
         </ul>
       ) : null}
+      <CustomerSummary summary={history.data?.booking_summary} />
       {customer && draft === null ? (
         <p className={`mt-2 whitespace-pre-line break-words ${customer.notes ? 'text-ink' : 'text-muted'}`}>
           {customer.notes || 'Sin notas.'}
