@@ -63,6 +63,7 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 ### CRM — resumen de visitas y ausencias
 
 - El detalle de la reserva y el historial del cliente muestran cuántas visitas, ausencias y cancelaciones tiene. Sale de `booking_summary` en `/api/v1/customers/{id}/history/`, que cuenta todas las reservas visibles según permisos y sucursal, no solo las 50 de la lista.
+- Al crear una reserva para un cliente existente se muestra lo mismo, junto con su nota y etiquetas, solo para leer.
 - Una cita pasada sin cerrar cuenta como visita. Las cancelaciones incluyen las hechas por el equipo.
 
 ### CRM — clientes por recuperar y WhatsApp

@@ -116,6 +116,21 @@ const baseHandlers = [
       ],
     }),
   ),
+  http.get('http://api.test/api/v1/customers/customer-1/', () =>
+    HttpResponse.json({
+      id: 'customer-1',
+      display_name: 'Ana Díaz',
+      notes: 'Prefiere la mañana',
+      tags: [],
+    }),
+  ),
+  http.get('http://api.test/api/v1/customers/customer-1/history/', () =>
+    HttpResponse.json({
+      events: [],
+      count: 0,
+      booking_summary: { visits: 4, no_shows: 3, canceled: 0, last_visit_at: null },
+    }),
+  ),
   http.get('http://api.test/api/v1/bookings/availability/', () =>
     HttpResponse.json({
       date: '2026-11-12',
@@ -189,6 +204,22 @@ describe('BookingCreateDialog', () => {
     );
     expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'booking-9' }), 1);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  test('al elegir un cliente muestra sus notas y ausencias, sin editarlas', async () => {
+    server.use(...baseHandlers);
+    renderDialog();
+    await screen.findByRole('option', { name: /Ana Díaz/ });
+    expect(screen.queryByText(/^Sobre/)).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText('Cliente'), 'customer-1');
+    expect(await screen.findByRole('heading', { name: 'Sobre Ana Díaz' })).toBeInTheDocument();
+    expect(screen.getByText('Prefiere la mañana')).toBeInTheDocument();
+    expect(await screen.findByText('3 ausencias')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar nota' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Nuevo cliente' }));
+    expect(screen.queryByText('Sobre Ana Díaz')).not.toBeInTheDocument();
   });
 
   test('crea una serie con todas las citas solicitadas', async () => {
