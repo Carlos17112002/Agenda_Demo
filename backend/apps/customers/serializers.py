@@ -56,6 +56,18 @@ class CustomerSerializer(TenantOwnedSerializer):
         return normalized
 
 
+class WinBackCustomerSerializer(serializers.ModelSerializer):
+    display_name = serializers.CharField(source="__str__", read_only=True)
+    last_booking_at = serializers.DateTimeField(read_only=True)
+    last_service_name = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = Customer
+        fields = ["id", "first_name", "display_name", "phone", "last_booking_at",
+                  "last_service_name", "win_back_contacted_at"]
+        read_only_fields = fields
+
+
 class CustomerMedicalRecordSerializer(serializers.ModelSerializer):
     consented = serializers.BooleanField(read_only=True)
     consent_given = serializers.BooleanField(write_only=True, required=True)

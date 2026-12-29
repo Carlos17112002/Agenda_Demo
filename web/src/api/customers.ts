@@ -66,6 +66,19 @@ export type CustomerHistoryEvent = {
   amount: string;
 };
 
+/** Customer who used to book and has not returned. */
+export type WinBackCustomer = {
+  id: UUID;
+  first_name: string;
+  display_name: string;
+  phone: string;
+  last_booking_at: ISODateTime;
+  last_service_name: string;
+  win_back_contacted_at: ISODateTime | null;
+};
+
+export type WinBackParams = { days: number; page?: number };
+
 export type CustomerListParams = {
   search?: string;
   tag?: string;
@@ -78,6 +91,15 @@ export function createCustomersApi(client: ApiClient) {
   return {
     list: (params: CustomerListParams = {}) =>
       client.get<Paginated<Customer>>('/api/v1/customers/', { ...params }),
+
+    winBack: (params: WinBackParams) =>
+      client.get<Paginated<WinBackCustomer>>('/api/v1/customers/win-back/', { ...params }),
+
+    markWinBackContact: (id: UUID) =>
+      client.post<{ win_back_contacted_at: ISODateTime }>(
+        `/api/v1/customers/${id}/win-back-contact/`,
+        {},
+      ),
 
     create: (input: CustomerInput) =>
       client.post<Customer>('/api/v1/customers/', input),

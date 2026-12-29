@@ -1,9 +1,11 @@
+from datetime import timedelta
+
 from django.db import transaction
-from django.db.models import TextField
+from django.db.models import Exists, OuterRef, Subquery, TextField
 from django.db.models.functions import Cast
 from django.utils import timezone
 from rest_framework.decorators import action
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.audit.services import record_event
@@ -12,10 +14,18 @@ from apps.bookings.models import Booking
 from apps.sales.models import Sale
 from apps.tenancy.api import TenantModelViewSet
 from apps.tenancy.models import Branch
-from apps.tenancy.permissions import has_tenant_permission
+from apps.tenancy.permissions import denied_branch_ids, has_tenant_permission
 
 from .models import Customer, CustomerMedicalRecord
-from .serializers import CustomerMedicalRecordSerializer, CustomerSerializer
+from .serializers import (
+    CustomerMedicalRecordSerializer, CustomerSerializer, WinBackCustomerSerializer,
+)
+
+WIN_BACK_DEFAULT_DAYS = 60
+WIN_BACK_MIN_DAYS = 7
+WIN_BACK_MAX_DAYS = 730
+# Customers with this tag are never suggested for a message.
+DO_NOT_CONTACT_TAG = "No contactar"
 
 
 class CustomerViewSet(TenantModelViewSet):
@@ -26,6 +36,7 @@ class CustomerViewSet(TenantModelViewSet):
         "list": "customers.read", "retrieve": "customers.read", "history": "customers.read",
         "create": "customers.write", "update": "customers.write",
         "partial_update": "customers.write", "destroy": "customers.write",
+        "win_back": "customers.read", "win_back_contact": "customers.write",
     }
     search_fields = ["first_name", "last_name", "email", "phone", "document_id"]
     ordering_fields = ["last_name", "first_name", "created_at"]
@@ -65,6 +76,70 @@ class CustomerViewSet(TenantModelViewSet):
             has_tenant_permission(membership, permission, branch_id)
             for branch_id in Branch.objects.filter(company=tenant).values_list("id", flat=True)
         )
+
+    @staticmethod
+    def _win_back_days(raw):
+        try:
+            days = int(raw)
+        except (TypeError, ValueError):
+            days = 0
+        if not WIN_BACK_MIN_DAYS <= days <= WIN_BACK_MAX_DAYS:
+            raise ValidationError({
+                "days": f"Indica entre {WIN_BACK_MIN_DAYS} y {WIN_BACK_MAX_DAYS} días.",
+            })
+        return days
+
+    @action(detail=False, methods=["get"], url_path="win-back")
+    def win_back(self, request):
+        """Customers who used to book and have not returned in ``days`` days."""
+        tenant = self.get_tenant()
+        membership = request.user.memberships.filter(company=tenant, active=True).first()
+        if not (membership
+                and self._has_permission_in_any_branch(membership, tenant, "bookings.read")):
+            raise PermissionDenied("No tienes permiso para ver las reservas.")
+        enforce_tenant_billing(tenant, "bookings.read")
+        now = timezone.now()
+        cutoff = now - timedelta(
+            days=self._win_back_days(request.query_params.get("days", WIN_BACK_DEFAULT_DAYS)),
+        )
+        # Many teams never close past bookings, so only explicit absences are left out.
+        kept = Booking.objects.filter(company=tenant, customer=OuterRef("pk")).exclude(
+            status__in=[Booking.Status.CANCELED, Booking.Status.NO_SHOW],
+        )
+        last_visit = kept.filter(start_at__lt=cutoff).exclude(
+            branch_id__in=denied_branch_ids(membership, "bookings.read"),
+        ).order_by("-start_at")
+        customers = (
+            Customer.objects.filter(company=tenant, active=True)
+            .annotate(
+                tags_text=Cast("tags", TextField()),
+                last_booking_at=Subquery(last_visit.values("start_at")[:1]),
+                last_service_name=Subquery(last_visit.values("service_name")[:1]),
+            )
+            .filter(last_booking_at__isnull=False)
+            .exclude(tags_text__icontains=f'"{DO_NOT_CONTACT_TAG}"')
+            # Recent or upcoming bookings count in every branch, visible or not.
+            .exclude(Exists(kept.filter(start_at__gte=cutoff)))
+            .exclude(Exists(Sale.objects.filter(
+                company=tenant, customer=OuterRef("pk"),
+                status=Sale.Status.COMPLETED, completed_at__gte=cutoff,
+            )))
+            .order_by("-last_booking_at", "id")
+        )
+        page = self.paginate_queryset(customers)
+        return self.get_paginated_response(WinBackCustomerSerializer(page, many=True).data)
+
+    @action(detail=True, methods=["post"], url_path="win-back-contact")
+    def win_back_contact(self, request, pk=None):
+        customer = self.get_object()
+        with transaction.atomic():
+            customer.win_back_contacted_at = timezone.now()
+            customer.save(update_fields=["win_back_contacted_at", "updated_at"])
+            record_event(
+                company=customer.company, actor=request.user,
+                action="customer.win_back_contacted", instance=customer,
+            )
+        return Response({"win_back_contacted_at": customer.win_back_contacted_at})
 
     @action(detail=True, methods=["get"])
     def history(self, request, pk=None):
