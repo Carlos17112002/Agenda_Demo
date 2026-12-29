@@ -18,10 +18,11 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { CustomerFormDialog } from './CustomerFormDialog';
 import { CustomerHistoryDialog } from './CustomerHistoryDialog';
+import { CustomerPackagesDialog } from './CustomerPackagesDialog';
 import { CustomerMedicalRecordDialog } from './CustomerMedicalRecordDialog';
 
 export function CustomersPage() {
-  const { company, can } = useAuth();
+  const { company, can, hasFeature } = useAuth();
   const queryClient = useQueryClient();
   const canWrite = can('customers.write');
 
@@ -33,6 +34,7 @@ export function CustomersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [history, setHistory] = useState<Customer | null>(null);
+  const [packagesCustomer, setPackagesCustomer] = useState<Customer | null>(null);
   const [medicalRecordCustomer, setMedicalRecordCustomer] = useState<Customer | null>(null);
   const [pendingToggle, setPendingToggle] = useState<Customer | null>(null);
 
@@ -203,6 +205,11 @@ export function CustomersPage() {
                             Historial
                           </Button>
                         ) : null}
+                        {can('sales.read') && hasFeature('sales') ? (
+                          <Button variant="ghost" onClick={() => setPackagesCustomer(customer)}>
+                            Planes
+                          </Button>
+                        ) : null}
                         {can('customers.medical.read') ||
                         can('customers.medical.write') ||
                         can('customers.assigned.read') ? (
@@ -245,6 +252,12 @@ export function CustomersPage() {
       ) : null}
 
       <CustomerHistoryDialog customer={history} onClose={() => setHistory(null)} />
+      {packagesCustomer ? (
+        <CustomerPackagesDialog
+          customer={packagesCustomer}
+          onClose={() => setPackagesCustomer(null)}
+        />
+      ) : null}
       <CustomerMedicalRecordDialog
         customer={medicalRecordCustomer}
         onClose={() => setMedicalRecordCustomer(null)}

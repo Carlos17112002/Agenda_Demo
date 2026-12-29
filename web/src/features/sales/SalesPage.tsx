@@ -17,6 +17,7 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { formatMoney } from '../../lib/format';
 
 const PAGE_SIZE = 20;
+const LINE_KINDS = { product: 'Producto', service: 'Servicio', package: 'Plan de sesiones' };
 
 export function SalesPage() {
   const { company } = useAuth();
@@ -117,7 +118,7 @@ function SaleDetailDialog({ sale, onClose }: { sale: SaleRecord | null; onClose:
         <div className="space-y-3">
           {sale.lines.map((line) => (
             <div key={line.id} className="flex items-start justify-between gap-3 border-b border-line pb-2 text-sm">
-              <div><p className="font-medium text-ink">{line.description}</p><p className="text-xs text-muted">{line.kind === 'service' ? 'Servicio' : 'Producto'} · {line.quantity} × {formatMoney(line.unit_price)}</p></div>
+              <div><p className="font-medium text-ink">{line.description}</p><p className="text-xs text-muted">{LINE_KINDS[line.kind]} · {line.quantity} × {formatMoney(line.unit_price)}</p></div>
               <span className="font-semibold">{formatMoney(line.line_total)}</span>
             </div>
           ))}

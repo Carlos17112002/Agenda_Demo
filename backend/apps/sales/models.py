@@ -1,8 +1,9 @@
 import uuid
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
 
 from django.db import models
-from django.db.models import Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 
 from apps.tenancy.models import Branch, TenantScopedModel
@@ -257,6 +258,7 @@ class SaleLine(TenantScopedModel):
     class Kind(models.TextChoices):
         PRODUCT = "product", "Producto"
         SERVICE = "service", "Servicio"
+        PACKAGE = "package", "Plan de sesiones"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name="lines")
@@ -272,6 +274,10 @@ class SaleLine(TenantScopedModel):
     variant_name = models.CharField(max_length=160, blank=True)
     service = models.ForeignKey(
         "catalog.Service", null=True, blank=True,
+        on_delete=models.PROTECT, related_name="sale_lines",
+    )
+    package = models.ForeignKey(
+        "catalog.SessionPackage", null=True, blank=True,
         on_delete=models.PROTECT, related_name="sale_lines",
     )
     description = models.CharField(max_length=180)
@@ -294,8 +300,12 @@ class SaleLine(TenantScopedModel):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    Q(kind="product", product__isnull=False, service__isnull=True)
-                    | Q(kind="service", product__isnull=True, service__isnull=False)
+                    Q(kind="product", product__isnull=False, service__isnull=True,
+                      package__isnull=True)
+                    | Q(kind="service", product__isnull=True, service__isnull=False,
+                        package__isnull=True)
+                    | Q(kind="package", product__isnull=True, service__isnull=True,
+                        package__isnull=False)
                 ),
                 name="sale_line_exactly_one_item",
             ),
@@ -314,6 +324,10 @@ class SaleLine(TenantScopedModel):
             models.UniqueConstraint(
                 fields=["sale", "service"], condition=Q(service__isnull=False),
                 name="unique_service_per_sale",
+            ),
+            models.UniqueConstraint(
+                fields=["sale", "package"], condition=Q(package__isnull=False),
+                name="unique_package_per_sale",
             ),
         ]
 
@@ -414,3 +428,86 @@ class Expense(TenantScopedModel):
 
     def __str__(self):
         return f"{self.number} · {self.category} {self.amount}"
+
+
+class CustomerPackageQuerySet(models.QuerySet):
+    def with_usage(self):
+        """Annotate ``used_count``: every linked booking counts unless it was canceled."""
+        return self.annotate(used_count=Count(
+            "bookings", filter=~Q(bookings__status="canceled"), distinct=True,
+        ))
+
+    def usable(self, *, customer, service, on_date):
+        """Packages with free sessions for that service and day, the first to expire on top."""
+        return (self.with_usage()
+                .filter(customer=customer, status=CustomerPackage.Status.ACTIVE,
+                        used_count__lt=F("session_count"),
+                        pk__in=CustomerPackage.services.through.objects.filter(
+                            service=service).values("customerpackage_id"))
+                .filter(Q(expires_on__isnull=True) | Q(expires_on__gte=on_date))
+                .order_by(F("expires_on").asc(nulls_last=True), "created_at"))
+
+
+class CustomerPackage(TenantScopedModel):
+    """Session plan bought by a customer, with its terms frozen at the time of the sale.
+
+    The balance is never stored: it derives from the bookings linked to the package, so
+    canceling a booking gives its session back without further bookkeeping.
+    """
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Activo"
+        CANCELED = "canceled", "Anulado"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    customer = models.ForeignKey(
+        "customers.Customer", on_delete=models.PROTECT, related_name="session_packages",
+    )
+    package = models.ForeignKey(
+        "catalog.SessionPackage", on_delete=models.PROTECT, related_name="purchases",
+    )
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name="session_packages")
+    sale_line = models.OneToOneField(
+        SaleLine, on_delete=models.PROTECT, related_name="customer_package",
+    )
+    name = models.CharField(max_length=160)
+    services = models.ManyToManyField("catalog.Service", related_name="customer_packages")
+    session_count = models.PositiveSmallIntegerField()
+    # What the customer paid for each session, after the sale discount; base of commissions.
+    session_value = models.DecimalField(max_digits=14, decimal_places=2)
+    # Last local day on which a session can take place; empty never expires.
+    expires_on = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+
+    objects = CustomerPackageQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["company", "customer", "status"])]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(session_count__gte=1), name="customer_package_has_sessions",
+            ),
+            models.CheckConstraint(
+                condition=Q(session_value__gte=0), name="customer_package_value_not_negative",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} · {self.customer}"
+
+    @property
+    def sessions_used(self):
+        if hasattr(self, "used_count"):
+            return self.used_count
+        return self.bookings.exclude(status="canceled").count()
+
+    @property
+    def sessions_remaining(self):
+        return max(self.session_count - self.sessions_used, 0)
+
+    @property
+    def expired(self):
+        if self.expires_on is None:
+            return False
+        return timezone.localdate(timezone=ZoneInfo(self.branch.timezone)) > self.expires_on

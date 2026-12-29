@@ -52,7 +52,7 @@ export type SaleRecord = {
   lines: {
     id: UUID;
     description: string;
-    kind: 'product' | 'service';
+    kind: 'product' | 'service' | 'package';
     quantity: string;
     unit_price: string;
     line_total: string;

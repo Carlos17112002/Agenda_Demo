@@ -39,6 +39,8 @@ const baseBooking: Booking = {
   recurrence_index: null,
   recurrence_count: null,
   recurrence_interval_weeks: null,
+  customer_package: null,
+  customer_package_name: null,
   created_at: '2026-11-11T12:00:00Z',
   updated_at: '2026-11-11T12:00:00Z',
 };
@@ -62,10 +64,13 @@ function Harness({
   );
 }
 
-function renderDetail(options: { initial?: Booking; canWrite?: boolean } = {}) {
+function renderDetail(
+  options: { initial?: Booking; canWrite?: boolean } = {},
+  auth: Parameters<typeof makeAuthValue>[0] = {},
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <AuthContext.Provider value={makeAuthValue()}>
+    <AuthContext.Provider value={makeAuthValue(auth)}>
       <QueryClientProvider client={queryClient}>
         <Harness {...options} />
       </QueryClientProvider>
@@ -165,6 +170,8 @@ describe('BookingDetailDialog', () => {
       recurrence_index: 2,
       recurrence_count: 4,
       recurrence_interval_weeks: 1,
+      customer_package: null,
+      customer_package_name: null,
     };
     let body: unknown;
     server.use(
@@ -241,6 +248,48 @@ describe('BookingDetailDialog', () => {
     const copied = await navigator.clipboard.readText();
     expect(new URL(copied).pathname).toBe('/b/estudio-aurora/reserva/ABCDEFGHIJ/');
     expect(new URL(copied).search).toBe('?confirmar=1');
+  });
+
+  test('usa una sesión del plan y permite devolverla', async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.get('http://api.test/api/v1/bookings/package-options/', () =>
+        HttpResponse.json([
+          { id: 'plan-a', name: 'Pack corte', session_count: 3, sessions_remaining: 1, expires_on: null },
+        ]),
+      ),
+      http.post('http://api.test/api/v1/bookings/booking-1/package/', async ({ request }) => {
+        const body = (await request.json()) as { customer_package: string | null };
+        sent.push(body.customer_package);
+        return HttpResponse.json({
+          ...baseBooking,
+          customer_package: body.customer_package,
+          customer_package_name: body.customer_package ? 'Pack corte' : null,
+        });
+      }),
+    );
+    renderDetail({}, { hasFeature: () => true });
+
+    expect(await screen.findByText('Pack corte · queda 1 de 3')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Usar una sesión' }));
+    expect(await screen.findByText('Usa 1 sesión del plan «Pack corte».')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Devolver sesión' }));
+
+    expect(await screen.findByRole('button', { name: 'Usar una sesión' })).toBeInTheDocument();
+    expect(sent).toEqual(['plan-a', null]);
+  });
+
+  test('una cita cancelada informa que la sesión volvió al plan', () => {
+    renderDetail({
+      initial: {
+        ...baseBooking,
+        status: 'canceled',
+        customer_package: 'plan-a',
+        customer_package_name: 'Pack corte',
+      },
+    });
+    expect(screen.getByText('La sesión volvió al plan «Pack corte».')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Devolver sesión' })).toBeNull();
   });
 
   test('no ofrece el enlace si la cita ya pasó', () => {

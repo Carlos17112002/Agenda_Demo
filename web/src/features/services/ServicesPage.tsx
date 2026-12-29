@@ -15,12 +15,13 @@ import { Pagination } from '../../components/ui/Pagination';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { formatMoney } from '../../lib/format';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
+import { PackagesDialog } from './PackagesDialog';
 import { ResourcesDialog } from './ResourcesDialog';
 import { ServiceFormDialog } from './ServiceFormDialog';
 import { ServiceRecipeDialog } from './ServiceRecipeDialog';
 
 export function ServicesPage() {
-  const { company, bootstrap, can } = useAuth();
+  const { company, bootstrap, can, hasFeature } = useAuth();
   const queryClient = useQueryClient();
   const canWrite = can('catalog.write');
 
@@ -33,6 +34,7 @@ export function ServicesPage() {
   const [editing, setEditing] = useState<Service | null>(null);
   const [recipeService, setRecipeService] = useState<Service | null>(null);
   const [resourcesOpen, setResourcesOpen] = useState(false);
+  const [packagesOpen, setPackagesOpen] = useState(false);
   const canManageRecipes = can('inventory.write');
 
   const params: ServiceListParams = {
@@ -78,6 +80,11 @@ export function ServicesPage() {
             <Button variant="secondary" onClick={() => setResourcesOpen(true)}>
               Recursos
             </Button>
+            {hasFeature('sales') ? (
+              <Button variant="secondary" onClick={() => setPackagesOpen(true)}>
+                Planes de sesiones
+              </Button>
+            ) : null}
             {canWrite ? <Button onClick={openCreate}>Nuevo servicio</Button> : null}
           </div>
         }
@@ -213,6 +220,9 @@ export function ServicesPage() {
       ) : null}
       {resourcesOpen ? (
         <ResourcesDialog open canWrite={canWrite} onOpenChange={setResourcesOpen} />
+      ) : null}
+      {packagesOpen ? (
+        <PackagesDialog open canWrite={canWrite} onOpenChange={setPackagesOpen} />
       ) : null}
       {recipeService ? <ServiceRecipeDialog service={recipeService} open onOpenChange={(next) => { if (!next) setRecipeService(null); }} /> : null}
     </section>

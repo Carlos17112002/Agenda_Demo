@@ -14,6 +14,7 @@ import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { formatDateISO, formatDateTime } from '../../lib/dates';
 import { confirmLink } from '../../lib/confirmLink';
 import { BOOKING_STATUS_LABELS, formatMoney } from '../../lib/format';
+import { BookingPackageSection } from './BookingPackageSection';
 
 type Props = {
   booking: Booking | null;
@@ -111,6 +112,8 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
   function invalidate() {
     void queryClient.invalidateQueries({ queryKey: ['bookings', companyId] });
     void queryClient.invalidateQueries({ queryKey: ['availability', companyId] });
+    void queryClient.invalidateQueries({ queryKey: ['package-options', companyId] });
+    void queryClient.invalidateQueries({ queryKey: ['customer-packages', companyId] });
   }
 
   async function runAction(action: BookingAction, reason = '') {
@@ -271,6 +274,14 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
             : `${booking.recurrence_interval_weeks} semanas`}.
         </p>
       ) : null}
+
+      <BookingPackageSection
+        key={booking.id}
+        booking={booking}
+        timezone={timezone}
+        canWrite={canWrite}
+        onChanged={onChanged}
+      />
 
       {booking.status === 'completed' ? (
         <section className="mt-4 rounded-lg border border-line bg-surface p-3">

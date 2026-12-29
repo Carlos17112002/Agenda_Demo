@@ -2,13 +2,13 @@ from django.contrib import admin
 
 from apps.tenancy.admin import TenantScopedAdmin
 
-from .models import CashSession, Expense, PaymentRecord, Sale, SaleLine
+from .models import CashSession, CustomerPackage, Expense, PaymentRecord, Sale, SaleLine
 
 
 class SaleLineInline(admin.TabularInline):
     model = SaleLine
     extra = 0
-    readonly_fields = ("kind", "product", "service", "description", "sku", "quantity",
+    readonly_fields = ("kind", "product", "service", "package", "description", "sku", "quantity",
                        "unit_price", "unit_cost", "created_at", "updated_at")
     can_delete = False
 
@@ -99,4 +99,22 @@ class ExpenseAdmin(TenantScopedAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(CustomerPackage)
+class CustomerPackageAdmin(TenantScopedAdmin):
+    list_display = ("name", "customer", "session_count", "sessions_remaining", "expires_on",
+                    "status", "company")
+    list_filter = ("status", "company")
+    search_fields = ("name", "customer__first_name", "customer__last_name")
+    readonly_fields = [field.name for field in CustomerPackage._meta.fields] + ["services"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False

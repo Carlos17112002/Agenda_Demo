@@ -30,6 +30,8 @@ def generate_booking_receipt_pdf(booking: Booking) -> bytes:
     )
     status = dict(booking.Status.choices).get(booking.status, booking.status)
     amount = f"${booking.price:,.0f}".replace(",", ".")
+    if booking.customer_package_id is not None:
+        amount = f"Incluido en {booking.customer_package.name}"
     company_name = escape(booking.company.display_name or booking.company.name)
     rows = [
         [Paragraph("Código de reserva", label_style), Paragraph(escape(booking.public_code), body_style)],

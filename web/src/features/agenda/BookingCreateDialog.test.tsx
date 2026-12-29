@@ -38,6 +38,8 @@ const bookingFixture = {
   recurrence_index: null,
   recurrence_count: null,
   recurrence_interval_weeks: null,
+  customer_package: null,
+  customer_package_name: null,
   created_at: '2026-11-11T12:00:00Z',
   updated_at: '2026-11-11T12:00:00Z',
 };
@@ -126,12 +128,16 @@ const baseHandlers = [
   ),
 ];
 
-function renderDialog(open = true, initialSlot: CalendarSlot | null = null) {
+function renderDialog(
+  open = true,
+  initialSlot: CalendarSlot | null = null,
+  auth: Parameters<typeof makeAuthValue>[0] = {},
+) {
   const onCreated = vi.fn();
   const onOpenChange = vi.fn();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <AuthContext.Provider value={makeAuthValue()}>
+    <AuthContext.Provider value={makeAuthValue(auth)}>
       <QueryClientProvider client={queryClient}>
         <BookingCreateDialog
           open={open}
@@ -193,6 +199,8 @@ describe('BookingCreateDialog', () => {
       recurrence_index: 1,
       recurrence_count: 3,
       recurrence_interval_weeks: 2,
+      customer_package: null,
+      customer_package_name: null,
     };
     server.use(
       ...baseHandlers,
@@ -218,6 +226,69 @@ describe('BookingCreateDialog', () => {
       start_at: '2026-11-12T13:00:00Z',
     }));
     expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ recurrence_series: 'series-1' }), 3);
+  });
+
+  describe('con planes de sesiones', () => {
+    const withSales = { hasFeature: () => true };
+    const option = {
+      id: 'plan-a',
+      name: 'Pack corte',
+      session_count: 10,
+      sessions_remaining: 2,
+      expires_on: '2027-01-31',
+    };
+
+    async function openWithPlan(onCreate: (body: unknown) => void) {
+      server.use(
+        ...baseHandlers,
+        http.get('http://api.test/api/v1/bookings/package-options/', () =>
+          HttpResponse.json([option]),
+        ),
+        http.post('http://api.test/api/v1/bookings/', async ({ request }) => {
+          onCreate(await request.json());
+          return HttpResponse.json(bookingFixture, { status: 201 });
+        }),
+      );
+      renderDialog(true, null, withSales);
+      await chooseServiceWorkerAndSlot();
+      await screen.findByRole('option', { name: /Ana Díaz/ });
+      await userEvent.selectOptions(screen.getByLabelText('Cliente'), 'customer-1');
+      return screen.findByLabelText('Plan de sesiones');
+    }
+
+    test('propone el plan del cliente y lo usa en la cita', async () => {
+      let created: unknown;
+      const select = await openWithPlan((body) => (created = body));
+
+      expect(select).toHaveValue('plan-a');
+      expect(select).toHaveTextContent('Pack corte · quedan 2 de 10 · vence 31-01-2027');
+      await userEvent.click(screen.getByRole('button', { name: 'Crear reserva' }));
+
+      await waitFor(() => expect(created).toMatchObject({ customer_package: 'plan-a' }));
+    });
+
+    test('permite no usar el plan', async () => {
+      let created: unknown;
+      const select = await openWithPlan((body) => (created = body));
+
+      await userEvent.selectOptions(select, 'No usar plan');
+      await userEvent.click(screen.getByRole('button', { name: 'Crear reserva' }));
+
+      await waitFor(() => expect(created).toMatchObject({ customer: 'customer-1' }));
+      expect(created).not.toHaveProperty('customer_package');
+    });
+
+    test('avisa si la serie necesita más sesiones de las que quedan', async () => {
+      const create = vi.fn();
+      await openWithPlan(create);
+
+      await userEvent.selectOptions(screen.getByLabelText('Repetición'), '1');
+      await userEvent.selectOptions(screen.getByLabelText('Cantidad de citas'), '3');
+      await userEvent.click(screen.getByRole('button', { name: 'Crear 3 citas' }));
+
+      expect(await screen.findByText(/Al plan le quedan 2 sesiones/)).toBeInTheDocument();
+      expect(create).not.toHaveBeenCalled();
+    });
   });
 
   test('un 409 conserva el diálogo y muestra el mensaje del servidor', async () => {

@@ -12,6 +12,7 @@ from apps.customers.models import Customer
 from apps.mobile.push import push_booking_event
 from apps.notifications.models import Notification
 from apps.notifications.services import queue_booking_notification
+from apps.sales.packages import ensure_not_expired, reserve_package_session
 from apps.workforce.models import WorkerProfile
 
 from .availability import (
@@ -89,7 +90,7 @@ def public_reschedule_allowed(booking):
 
 def create_booking(*, company, branch, service, worker, customer, start_at,
                    source=Booking.Source.STAFF, actor=None, notes="",
-                   recurrence_series=None, recurrence_index=None):
+                   recurrence_series=None, recurrence_index=None, customer_package=None):
     validate_target(company, branch, service, worker)
     if customer.company_id != company.id or not customer.active:
         raise ValidationError({"customer": "El cliente no pertenece a la empresa o está inactivo."})
@@ -110,6 +111,11 @@ def create_booking(*, company, branch, service, worker, customer, start_at,
             raise BookingConflict()
         if active_overlaps(company, worker, block_start, block_end):
             raise BookingConflict()
+        if customer_package is not None:
+            customer_package = reserve_package_session(
+                customer_package=customer_package, company=company, customer=customer,
+                service=service, day=_local_day(branch, start_at),
+            )
         booking = Booking.objects.create(
             company=company, branch=branch, customer=customer, service=service, worker=worker,
             start_at=start_at, end_at=end_at, block_start=block_start, block_end=block_end,
@@ -118,6 +124,7 @@ def create_booking(*, company, branch, service, worker, customer, start_at,
             buffer_before_minutes=service.buffer_before_minutes,
             buffer_after_minutes=service.buffer_after_minutes,
             recurrence_series=recurrence_series, recurrence_index=recurrence_index,
+            customer_package=customer_package,
             created_by=actor if getattr(actor, "is_authenticated", False) else None,
         )
         from apps.inventory.services import snapshot_service_recipe
@@ -126,7 +133,9 @@ def create_booking(*, company, branch, service, worker, customer, start_at,
                      metadata={"source": source, "start_at": start_at.isoformat(),
                                "worker_id": str(worker.id),
                                "recurrence_series": str(recurrence_series.id) if recurrence_series else None,
-                               "recurrence_index": recurrence_index})
+                               "recurrence_index": recurrence_index,
+                               "customer_package": (str(customer_package.id)
+                                                    if customer_package else None)})
         queue_booking_notification(booking, Notification.Kind.BOOKING_CREATED)
         push_booking_event(booking, Notification.Kind.BOOKING_CREATED)
     return booking
@@ -134,7 +143,7 @@ def create_booking(*, company, branch, service, worker, customer, start_at,
 
 def create_booking_series(*, company, branch, service, worker, customer, start_at,
                           interval_weeks, occurrence_count, actor=None, notes="",
-                          source=Booking.Source.STAFF):
+                          source=Booking.Source.STAFF, customer_package=None):
     """Create a finite weekly series atomically, preserving each local wall-clock time."""
     validate_target(company, branch, service, worker)
     if customer.company_id != company.id or not customer.active:
@@ -167,6 +176,7 @@ def create_booking_series(*, company, branch, service, worker, customer, start_a
                 customer=customer, start_at=occurrence_start, actor=actor, notes=notes,
                 source=source,
                 recurrence_series=series, recurrence_index=index + 1,
+                customer_package=customer_package,
             ))
         record_event(
             company=company, actor=actor, action="booking_series.created", instance=series,
@@ -231,6 +241,9 @@ def reschedule_booking(*, booking, start_at, worker=None, actor=None, reason="")
         if active_overlaps(current.company, worker, block_start, block_end, exclude_pk=current.pk):
             raise BookingConflict()
 
+        if current.customer_package_id is not None:
+            ensure_not_expired(current.customer_package, _local_day(current.branch, start_at))
+
         previous = {"start_at": current.start_at.isoformat(), "worker_id": str(current.worker_id)}
         current.worker = worker
         current.start_at = start_at
@@ -290,6 +303,40 @@ def transition_booking(*, booking, action, actor=None, reason=""):
         if notification_kind:
             queue_booking_notification(current, notification_kind)
             push_booking_event(current, notification_kind)
+    return current
+
+
+def set_booking_package(*, booking, customer_package, actor=None):
+    """Cover a booking with a plan of its customer, or give the session back with ``None``."""
+    with transaction.atomic():
+        current = (Booking.objects.select_for_update(of=("self",))
+                   .select_related("company", "branch", "service", "customer", "worker",
+                                   "customer_package", "recurrence_series")
+                   .get(pk=booking.pk))
+        previous = current.customer_package
+        if previous == customer_package:
+            return current
+        if current.status == Booking.Status.CANCELED:
+            raise InvalidBookingState("La cita está cancelada; su sesión ya volvió al plan.")
+        from apps.sales.models import BookingCommission
+        if BookingCommission.objects.filter(booking=current).exists():
+            raise InvalidBookingState(
+                "La comisión de esta cita ya se calculó; no se puede cambiar el plan."
+            )
+        if customer_package is not None:
+            customer_package = reserve_package_session(
+                customer_package=customer_package, company=current.company,
+                customer=current.customer, service=current.service,
+                day=_local_day(current.branch, current.start_at),
+            )
+        current.customer_package = customer_package
+        current.save(update_fields=["customer_package", "updated_at"])
+        record_event(
+            company=current.company, actor=actor, instance=current,
+            action="booking.package_used" if customer_package else "booking.package_returned",
+            metadata={"previous": str(previous.id) if previous else None,
+                      "customer_package": str(customer_package.id) if customer_package else None},
+        )
     return current
 
 

@@ -4,7 +4,15 @@ from rest_framework.response import Response
 
 from apps.tenancy.api import TenantModelViewSet
 
-from .models import BookingCommission, CashSession, CommissionRate, Expense, PaymentRecord, Sale
+from .models import (
+    BookingCommission,
+    CashSession,
+    CommissionRate,
+    CustomerPackage,
+    Expense,
+    PaymentRecord,
+    Sale,
+)
 from .serializers import (
     BookingCommissionSerializer,
     CashSessionSerializer,
@@ -12,6 +20,7 @@ from .serializers import (
     CommissionRateSerializer,
     CommissionReversalInputSerializer,
     CompleteSaleSerializer,
+    CustomerPackageSerializer,
     CustomerReturnSerializer,
     ExpenseSerializer,
     ExpenseWriteSerializer,
@@ -21,8 +30,10 @@ from .serializers import (
     SaleReturnInputSerializer,
     SaleSerializer,
     SaleWriteSerializer,
+    SellPackageSerializer,
 )
 from .services import (
+    cancel_customer_package,
     cancel_expense,
     cancel_sale,
     close_cash_session,
@@ -32,6 +43,7 @@ from .services import (
     open_cash_session,
     return_sale_items,
     reverse_booking_commission,
+    sell_package,
     update_sale,
 )
 
@@ -337,3 +349,47 @@ class BookingCommissionViewSet(TenantModelViewSet):
             "amount": str(reversal.amount), "reason": reversal.reason,
             "created_at": reversal.created_at.isoformat(),
         }, status=status.HTTP_201_CREATED)
+
+
+class CustomerPackageViewSet(TenantModelViewSet):
+    """Session plans bought by customers and their balance; creating one is selling it."""
+
+    branch_scope_fields = ("branch_id",)
+    serializer_class = CustomerPackageSerializer
+    audit_name = "customer_package"
+    http_method_names = ["get", "post", "head", "options"]
+    permission_map = {**SALE_READ, "create": "sales.write", "cancel": "sales.write"}
+    search_fields = ["name", "customer__first_name", "customer__last_name"]
+    ordering_fields = ["created_at", "expires_on", "name"]
+
+    def queryset_for_tenant(self, tenant):
+        queryset = (CustomerPackage.objects.filter(company=tenant).with_usage()
+                    .select_related("customer", "branch", "sale_line__sale")
+                    .prefetch_related("services")
+                    # Aggregated querysets ignore the default ordering of the model.
+                    .order_by("-created_at"))
+        params = self.request.query_params
+        if params.get("customer"):
+            queryset = queryset.filter(customer_id=params["customer"])
+        if params.get("status") in CustomerPackage.Status.values:
+            queryset = queryset.filter(status=params["status"])
+        return queryset
+
+    def _response(self, customer_package, code=status.HTTP_200_OK):
+        current = self.queryset_for_tenant(self.get_tenant()).get(pk=customer_package.pk)
+        return Response(self.get_serializer(current).data, status=code)
+
+    def create(self, request, *args, **kwargs):
+        serializer = SellPackageSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        customer_package = sell_package(
+            company=self.get_tenant(), actor=request.user, **serializer.validated_data,
+        )
+        return self._response(customer_package, status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        customer_package = cancel_customer_package(
+            customer_package=self.get_object(), actor=request.user, reason=_reason(request),
+        )
+        return self._response(customer_package)

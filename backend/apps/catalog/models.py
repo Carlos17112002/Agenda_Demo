@@ -51,3 +51,36 @@ class Service(TenantScopedModel):
 
     def __str__(self):
         return self.name
+
+
+class SessionPackage(TenantScopedModel):
+    """Prepaid bundle sold to customers: ``session_count`` bookings of the listed services."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=160)
+    description = models.TextField(blank=True)
+    session_count = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(200)],
+    )
+    price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
+    # Empty means the sessions never expire.
+    validity_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(1825)],
+    )
+    services = models.ManyToManyField(Service, related_name="session_packages")
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+        indexes = [models.Index(fields=["company", "active"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "name"], name="unique_session_package_name_per_company",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(session_count__gte=1), name="session_package_has_sessions",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name

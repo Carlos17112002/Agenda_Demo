@@ -42,6 +42,8 @@ const booking = (overrides: Partial<Booking> = {}): Booking => ({
   recurrence_index: null,
   recurrence_count: null,
   recurrence_interval_weeks: null,
+  customer_package: null,
+  customer_package_name: null,
   created_at: '2026-11-11T12:00:00Z',
   updated_at: '2026-11-11T12:00:00Z',
   ...overrides,
