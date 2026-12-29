@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import type { Booking } from '../../api/agenda';
+import type { Customer } from '../../api/customers';
 import { agendaApi, customersApi, servicesApi, teamApi } from '../../api/runtime';
 import { ApiError } from '../../api/client';
 import { queryKeys } from '../../api/queryKeys';
@@ -89,6 +90,7 @@ export function BookingCreateDialog({
   const branches = (bootstrap?.branches ?? []).filter((branch) => branch.active);
   const [slot, setSlot] = useState<string | null>(null);
   const [customerSearch, setCustomerSearch] = useState('');
+  const [chosenCustomer, setChosenCustomer] = useState<Customer | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [packageId, setPackageId] = useState('');
   const [creatingCustomer, setCreatingCustomer] = useState(false);
@@ -173,6 +175,12 @@ export function BookingCreateDialog({
     queryFn: () => customersApi.list({ search, active: true, page: 1 }),
     enabled: open && customerMode === 'existing' && Boolean(companyId),
   });
+  const foundCustomers = customersQuery.data?.results ?? [];
+  // A new search must not hide who the booking is for.
+  const customerOptions =
+    chosenCustomer && chosenCustomer.id === customerId
+      ? [chosenCustomer, ...foundCustomers.filter((item) => item.id !== customerId)]
+      : foundCustomers;
   const availabilityQuery = useQuery({
     queryKey: queryKeys.availability(companyId, { branch, service, worker, date }),
     queryFn: () => agendaApi.availability({ branch, service, worker, date }),
@@ -244,6 +252,7 @@ export function BookingCreateDialog({
         });
         bookingCustomer = customer.id;
         setValue('customerMode', 'existing');
+        setChosenCustomer(customer);
         setValue('customerId', customer.id);
       }
       const bookingInput = {
@@ -482,9 +491,18 @@ export function BookingCreateDialog({
                 />
               </Field>
               <Field label="Cliente" htmlFor="booking-customer" error={errors.customerId?.message}>
-                <Select id="booking-customer" {...register('customerId')}>
+                <Select
+                  id="booking-customer"
+                  {...register('customerId', {
+                    onChange: (event: React.ChangeEvent<HTMLSelectElement>) =>
+                      setChosenCustomer(
+                        customerOptions.find((item) => item.id === event.target.value) ?? null,
+                      ),
+                  })}
+                  value={customerId}
+                >
                   <option value="">Selecciona un cliente</option>
-                  {(customersQuery.data?.results ?? []).map((item) => (
+                  {customerOptions.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.display_name}
                       {item.email ? ` · ${item.email}` : ''}
