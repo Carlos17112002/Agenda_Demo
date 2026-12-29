@@ -49,6 +49,8 @@ export const queryKeys = {
   openCashSessions: (companyId: UUID) => ['cash-sessions', companyId, 'open'] as const,
   cashHistory: (companyId: UUID, params: CashHistoryParams) =>
     ['cash-sessions', companyId, 'closed', params] as const,
+  cashExpenses: (companyId: UUID, sessionId: UUID) =>
+    ['cash-sessions', companyId, 'expenses', sessionId] as const,
   branding: (companyId: UUID) => ['branding', companyId] as const,
   branches: (companyId: UUID) => ['branches', companyId] as const,
   inventoryProducts: (companyId: UUID, params: ProductListParams | AssetListParams) =>
