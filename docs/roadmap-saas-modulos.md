@@ -12,7 +12,7 @@ Preparar AGENDA para su primera oferta comercial sin adelantar gastos de hosting
 | SaaS y suscripciones | Integración y administración implementadas | Completar recuperación de cobros fallidos, prorrateo y documentos tributarios/fiscales según asesoría contable local. |
 | Empresas y sucursales | Base implementada | Mejorar incorporación y visibilidad consolidada de grupos multi-sucursal. |
 | Equipo y permisos | Base implementada | Cerrar flujos de ausencias/productividad y validar los permisos por perfil con empresas piloto. |
-| Clientes (CRM) | Primera entrega completa | Mejoras posteriores: segmentos de clientes frecuentes/inactivos y métricas CRM. |
+| Clientes (CRM) | Primera entrega completa | Mejoras posteriores: métricas CRM. |
 | Servicios y agenda | Base funcional implementada | Continuar pruebas con empresas piloto: excepciones operativas por fecha, relación explícita entre trabajador y servicio y mejoras según uso observado. |
 | Inventario | Base avanzada | Ya contempla devoluciones a proveedor, recetas/consumo, rotación y exportación. Faltan alertas por falta de movimiento, adjuntos de factura de proveedor, método de costo configurable y cierre de auditoría funcional. |
 | Ventas, caja y gastos | Base implementada | Validar comprobantes, autorizaciones, anulaciones y cierres con el flujo contable que defina el segmento piloto. |
@@ -53,7 +53,7 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 - Filtro por etiqueta implementado en web y ficha móvil con búsqueda, activación/desactivación, perfil CRM e historial.
 - La API de historial aplica permisos de reservas/ventas, ámbito de sucursal de trabajador y las restricciones de funcionalidades del plan antes de incluir cada tipo de evento.
 - Verificación: suite backend `apps.customers` (14 pruebas), suite web de clientes (7 pruebas) y pruebas Flutter de modelos (16 pruebas) aprobadas.
-- Alcance que sigue pendiente respecto del prompt: segmento automático de clientes frecuentes y catálogo de servicios contratados desde ficha.
+- Alcance que sigue pendiente respecto del prompt: catálogo de servicios contratados desde ficha.
 
 ### CRM — notas internas en la reserva
 
@@ -63,7 +63,13 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 ### CRM — resumen de visitas y ausencias
 
 - El detalle de la reserva y el historial del cliente muestran cuántas visitas, ausencias y cancelaciones tiene. Sale de `booking_summary` en `/api/v1/customers/{id}/history/`, que cuenta todas las reservas visibles según permisos y sucursal, no solo las 50 de la lista.
+- Al crear una reserva para un cliente existente se muestra lo mismo, junto con su nota y etiquetas, solo para leer.
 - Una cita pasada sin cerrar cuenta como visita. Las cancelaciones incluyen las hechas por el equipo.
+
+### CRM — clientes frecuentes
+
+- Clientes → Frecuentes lista a los clientes activos con 3 o más visitas en los últimos 30, 90, 180 o 365 días, de más a menos visitas (`/api/v1/customers/frequent/?days=`). Cuenta igual que el resumen: sin canceladas ni ausencias, y las pasadas sin cerrar sí.
+- Requiere `customers.read` y `bookings.read`, y no cuenta citas de sucursales denegadas.
 
 ### CRM — clientes por recuperar y WhatsApp
 

@@ -18,12 +18,15 @@ from apps.tenancy.permissions import denied_branch_ids, has_tenant_permission
 
 from .models import Customer, CustomerMedicalRecord
 from .serializers import (
-    CustomerMedicalRecordSerializer, CustomerSerializer, WinBackCustomerSerializer,
+    CustomerMedicalRecordSerializer, CustomerSerializer, FrequentCustomerSerializer,
+    WinBackCustomerSerializer,
 )
 
 WIN_BACK_DEFAULT_DAYS = 60
-WIN_BACK_MIN_DAYS = 7
-WIN_BACK_MAX_DAYS = 730
+FREQUENT_DEFAULT_DAYS = 90
+FREQUENT_MIN_VISITS = 3
+MIN_PERIOD_DAYS = 7
+MAX_PERIOD_DAYS = 730
 # Customers with this tag are never suggested for a message.
 DO_NOT_CONTACT_TAG = "No contactar"
 
@@ -36,6 +39,7 @@ class CustomerViewSet(TenantModelViewSet):
         "list": "customers.read", "retrieve": "customers.read", "history": "customers.read",
         "create": "customers.write", "update": "customers.write",
         "partial_update": "customers.write", "destroy": "customers.write",
+        "frequent": "customers.read",
         "win_back": "customers.read", "win_back_contact": "customers.write",
     }
     search_fields = ["first_name", "last_name", "email", "phone", "document_id"]
@@ -78,29 +82,67 @@ class CustomerViewSet(TenantModelViewSet):
         )
 
     @staticmethod
-    def _win_back_days(raw):
+    def _period_days(raw):
         try:
             days = int(raw)
         except (TypeError, ValueError):
             days = 0
-        if not WIN_BACK_MIN_DAYS <= days <= WIN_BACK_MAX_DAYS:
+        if not MIN_PERIOD_DAYS <= days <= MAX_PERIOD_DAYS:
             raise ValidationError({
-                "days": f"Indica entre {WIN_BACK_MIN_DAYS} y {WIN_BACK_MAX_DAYS} días.",
+                "days": f"Indica entre {MIN_PERIOD_DAYS} y {MAX_PERIOD_DAYS} días.",
             })
         return days
 
-    @action(detail=False, methods=["get"], url_path="win-back")
-    def win_back(self, request):
-        """Customers who used to book and have not returned in ``days`` days."""
-        tenant = self.get_tenant()
+    def _booking_reader(self, request, tenant):
+        """Membership of the caller, who must be allowed to read bookings."""
         membership = request.user.memberships.filter(company=tenant, active=True).first()
         if not (membership
                 and self._has_permission_in_any_branch(membership, tenant, "bookings.read")):
             raise PermissionDenied("No tienes permiso para ver las reservas.")
         enforce_tenant_billing(tenant, "bookings.read")
+        return membership
+
+    @action(detail=False, methods=["get"])
+    def frequent(self, request):
+        """Customers with several visits in the last ``days`` days, most visits first."""
+        tenant = self.get_tenant()
+        membership = self._booking_reader(request, tenant)
+        now = timezone.now()
+        since = now - timedelta(
+            days=self._period_days(request.query_params.get("days", FREQUENT_DEFAULT_DAYS)),
+        )
+        # Past bookings left open count as visits, as in the other customer lists.
+        visits = Booking.objects.filter(
+            company=tenant, customer=OuterRef("pk"), start_at__gte=since, start_at__lte=now,
+        ).exclude(
+            status__in=[Booking.Status.CANCELED, Booking.Status.NO_SHOW],
+        ).exclude(
+            branch_id__in=denied_branch_ids(membership, "bookings.read"),
+        )
+        last_visit = visits.order_by("-start_at")
+        customers = (
+            Customer.objects.filter(company=tenant, active=True)
+            .annotate(
+                visits=Subquery(
+                    visits.order_by().values("customer").annotate(total=Count("id")).values("total"),
+                ),
+                last_booking_at=Subquery(last_visit.values("start_at")[:1]),
+                last_service_name=Subquery(last_visit.values("service_name")[:1]),
+            )
+            .filter(visits__gte=FREQUENT_MIN_VISITS)
+            .order_by("-visits", "-last_booking_at", "id")
+        )
+        page = self.paginate_queryset(customers)
+        return self.get_paginated_response(FrequentCustomerSerializer(page, many=True).data)
+
+    @action(detail=False, methods=["get"], url_path="win-back")
+    def win_back(self, request):
+        """Customers who used to book and have not returned in ``days`` days."""
+        tenant = self.get_tenant()
+        membership = self._booking_reader(request, tenant)
         now = timezone.now()
         cutoff = now - timedelta(
-            days=self._win_back_days(request.query_params.get("days", WIN_BACK_DEFAULT_DAYS)),
+            days=self._period_days(request.query_params.get("days", WIN_BACK_DEFAULT_DAYS)),
         )
         # Many teams never close past bookings, so only explicit absences are left out.
         kept = Booking.objects.filter(company=tenant, customer=OuterRef("pk")).exclude(

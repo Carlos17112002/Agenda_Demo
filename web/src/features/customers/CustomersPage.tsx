@@ -20,10 +20,12 @@ import { CustomerFormDialog } from './CustomerFormDialog';
 import { CustomerHistoryDialog } from './CustomerHistoryDialog';
 import { CustomerPackagesDialog } from './CustomerPackagesDialog';
 import { CustomerMedicalRecordDialog } from './CustomerMedicalRecordDialog';
+import { FrequentTab } from './FrequentTab';
 import { WinBackTab } from './WinBackTab';
 
 const TABS = [
   { value: 'directory', label: 'Directorio' },
+  { value: 'frequent', label: 'Frecuentes' },
   { value: 'win-back', label: 'Por recuperar' },
 ] as const;
 
@@ -32,7 +34,8 @@ export function CustomersPage() {
   const queryClient = useQueryClient();
   const canWrite = can('customers.write');
 
-  const canWinBack = can('bookings.read') && hasFeature('bookings');
+  // The other tabs are built from bookings.
+  const canSeeVisits = can('bookings.read') && hasFeature('bookings');
 
   const [tab, setTab] = useState<(typeof TABS)[number]['value']>('directory');
   const [search, setSearch] = useState('');
@@ -95,7 +98,7 @@ export function CustomersPage() {
         actions={canWrite ? <Button onClick={openCreate}>Nuevo cliente</Button> : null}
       />
 
-      {canWinBack ? (
+      {canSeeVisits ? (
         <div role="tablist" aria-label="Clientes" className="mb-4 flex flex-wrap gap-2 border-b border-line">
           {TABS.map((item, index) => (
             <button
@@ -110,7 +113,8 @@ export function CustomersPage() {
               onKeyDown={(event) => {
                 if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
                 event.preventDefault();
-                const next = TABS[(index + 1) % TABS.length];
+                const step = event.key === 'ArrowRight' ? 1 : -1;
+                const next = TABS[(index + step + TABS.length) % TABS.length];
                 setTab(next.value);
                 window.document.getElementById(`customers-tab-${next.value}`)?.focus();
               }}
@@ -126,15 +130,19 @@ export function CustomersPage() {
         </div>
       ) : null}
 
-      {canWinBack && tab === 'win-back' ? (
+      {canSeeVisits && tab === 'win-back' ? (
         <div role="tabpanel" id="customers-panel-win-back" aria-labelledby="customers-tab-win-back">
           <WinBackTab key={company?.id} />
         </div>
+      ) : canSeeVisits && tab === 'frequent' ? (
+        <div role="tabpanel" id="customers-panel-frequent" aria-labelledby="customers-tab-frequent">
+          <FrequentTab key={company?.id} />
+        </div>
       ) : (
         <div
-          role={canWinBack ? 'tabpanel' : undefined}
+          role={canSeeVisits ? 'tabpanel' : undefined}
           id="customers-panel-directory"
-          aria-labelledby={canWinBack ? 'customers-tab-directory' : undefined}
+          aria-labelledby={canSeeVisits ? 'customers-tab-directory' : undefined}
         >
           <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_12rem_16rem]">
             <Field label="Buscar" htmlFor="customer-search">

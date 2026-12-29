@@ -17,6 +17,7 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { isoToDateTimeLocal } from '../../lib/dates';
 import { packageOptionLabel, sessionsLabel } from '../../lib/packages';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
+import { CustomerNotes } from './CustomerNotes';
 import type { CalendarSlot } from './agendaLayout';
 
 const schema = z
@@ -272,6 +273,7 @@ export function BookingCreateDialog({
       await queryClient.invalidateQueries({ queryKey: ['availability', companyId] });
       void queryClient.invalidateQueries({ queryKey: ['package-options', companyId] });
       void queryClient.invalidateQueries({ queryKey: ['customer-packages', companyId] });
+      void queryClient.invalidateQueries({ queryKey: ['customer-history', companyId] });
       onCreated(booking, createdCount);
       onOpenChange(false);
     } catch (error) {
@@ -490,6 +492,7 @@ export function BookingCreateDialog({
                   ))}
                 </Select>
               </Field>
+              {customerId ? <CustomerNotes key={customerId} customerId={customerId} readOnly /> : null}
             </div>
           ) : (
             <div key="new" className="grid gap-4 sm:grid-cols-2">

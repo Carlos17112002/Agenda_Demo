@@ -11,8 +11,17 @@ import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { Field, Textarea } from '../../components/ui/Field';
 import { CustomerSummary } from '../customers/CustomerSummary';
 
-/** What the team knows about the customer, next to the booking being attended. */
-export function CustomerNotes({ customerId }: { customerId: UUID }) {
+/**
+ * What the team knows about the customer of a booking. Inside another form it
+ * must be `readOnly`: its editor is a form too.
+ */
+export function CustomerNotes({
+  customerId,
+  readOnly = false,
+}: {
+  customerId: UUID;
+  readOnly?: boolean;
+}) {
   const { company, can } = useAuth();
   const companyId = company?.id ?? '';
   const queryClient = useQueryClient();
@@ -49,8 +58,10 @@ export function CustomerNotes({ customerId }: { customerId: UUID }) {
       className="mt-4 rounded-lg border border-line bg-surface p-3 text-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="customer-notes-title" className="font-semibold text-ink">Sobre el cliente</h3>
-        {customer && can('customers.write') && draft === null ? (
+        <h3 id="customer-notes-title" className="font-semibold text-ink">
+          {readOnly && customer ? `Sobre ${customer.display_name}` : 'Sobre el cliente'}
+        </h3>
+        {customer && !readOnly && can('customers.write') && draft === null ? (
           <Button
             type="button"
             variant="ghost"

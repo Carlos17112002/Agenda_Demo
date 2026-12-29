@@ -92,6 +92,18 @@ export type WinBackCustomer = {
   win_back_contacted_at: ISODateTime | null;
 };
 
+/** Customer with several visits in the period. */
+export type FrequentCustomer = {
+  id: UUID;
+  display_name: string;
+  phone: string;
+  visits: number;
+  last_booking_at: ISODateTime;
+  last_service_name: string;
+};
+
+export type FrequentParams = { days: number; page?: number };
+
 export type WinBackParams = { days: number; page?: number };
 
 export type CustomerListParams = {
@@ -108,6 +120,9 @@ export function createCustomersApi(client: ApiClient) {
       client.get<Paginated<Customer>>('/api/v1/customers/', { ...params }),
 
     get: (id: UUID) => client.get<Customer>(`/api/v1/customers/${id}/`),
+
+    frequent: (params: FrequentParams) =>
+      client.get<Paginated<FrequentCustomer>>('/api/v1/customers/frequent/', { ...params }),
 
     winBack: (params: WinBackParams) =>
       client.get<Paginated<WinBackCustomer>>('/api/v1/customers/win-back/', { ...params }),
