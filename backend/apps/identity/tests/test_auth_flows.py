@@ -125,6 +125,12 @@ class AuthenticationFlowTests(TestCase):
         response = self.client.post("/api/v1/auth/token/refresh/", {"refresh": str(refresh)}, format="json")
         self.assertEqual(response.status_code, 401)
 
+    def test_refresh_token_of_a_deleted_account_is_rejected(self):
+        refresh = str(RefreshToken.for_user(self.user))
+        self.user.delete()
+        response = self.client.post("/api/v1/auth/token/refresh/", {"refresh": refresh}, format="json")
+        self.assertEqual(response.status_code, 401)
+
     def test_login_returns_user_flags(self):
         self.user.is_saas_admin = True
         self.user.save(update_fields=["is_saas_admin"])

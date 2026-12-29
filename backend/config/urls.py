@@ -8,12 +8,11 @@ from django.views.static import serve
 from django.http import JsonResponse
 from django.db import DatabaseError, connection
 from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import TokenRefreshView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from apps.identity.member_views import MembershipViewSet
 from apps.identity.views import (
     LoginView, LogoutView, MeView, PasswordChangeView, PasswordResetConfirmView,
-    PasswordResetRequestView,
+    PasswordResetRequestView, SessionRefreshView,
 )
 
 from apps.bookings.public import (
@@ -152,7 +151,7 @@ urlpatterns = [
     path("api/v1/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("health/", health_check, name="health-check"),
     path("api/v1/auth/token/", LoginView.as_view(), name="token_obtain_pair"),
-    path("api/v1/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("api/v1/auth/token/refresh/", SessionRefreshView.as_view(), name="token_refresh"),
     path("api/v1/auth/logout/", LogoutView.as_view(), name="logout"),
     path("api/v1/auth/me/", MeView.as_view(), name="me"),
     path("api/v1/auth/password-reset/", PasswordResetRequestView.as_view(), name="password-reset"),
