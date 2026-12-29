@@ -5,6 +5,7 @@ import '../core/app_config.dart';
 import '../core/theme.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import 'forgot_password_dialog.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -166,7 +167,22 @@ class _LoginScreenState extends State<LoginScreen> {
                               )
                             : const Text('ENTRAR'),
                       ),
-                      const SizedBox(height: 26),
+                      const SizedBox(height: 8),
+                      Center(
+                        child: TextButton(
+                          onPressed: app.busy
+                              ? null
+                              : () => showDialog<void>(
+                                  context: context,
+                                  builder: (_) => ForgotPasswordDialog(
+                                    baseUrl: _baseUrl.text,
+                                    initialEmail: _email.text,
+                                  ),
+                                ),
+                          child: const Text('¿Olvidaste tu contraseña?'),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
                       Row(
                         children: [
                           const Expanded(child: Divider()),

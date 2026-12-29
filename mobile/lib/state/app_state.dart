@@ -249,6 +249,19 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Pide el correo con el enlace para elegir otra contraseña en el panel web.
+  Future<void> requestPasswordReset({
+    required String baseUrl,
+    required String email,
+  }) async {
+    api.baseUrl = baseUrl;
+    await api.postMap(
+      '/api/v1/auth/password-reset/',
+      body: {'email': email.trim()},
+      authenticated: false,
+    );
+  }
+
   Future<void> selectCompany(Map<String, dynamic> company) async {
     final companyId = '${company['id']}';
     final companyName = '${company['name'] ?? 'Empresa'}';
