@@ -19,6 +19,7 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { formatDateTime } from '../../lib/dates';
 import { formatMoney, parseAmount } from '../../lib/format';
 import { CashExpenseList, CashExpensesDialog } from './CashExpenses';
+import { OtherExpenses } from './OtherExpenses';
 
 const DEFAULT_ZONE = 'America/Santiago';
 const AMOUNT_ERROR = 'Ingresa el monto sin puntos de miles. Puede ser 0.';
@@ -173,6 +174,8 @@ export function CashPage() {
           ))}
         </ul>
       ) : null}
+
+      {canSpend ? <OtherExpenses key={companyId} when={when} /> : null}
 
       <div className="mb-3 mt-8 flex flex-wrap items-end justify-between gap-3">
         <h2 className="text-lg font-bold text-ink">Cajas anteriores</h2>

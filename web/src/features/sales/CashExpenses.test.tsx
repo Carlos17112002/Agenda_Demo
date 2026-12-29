@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, test } from 'vitest';
 
-import type { CashExpense, CashSession } from '../../api/cash';
+import type { CashSession, Expense } from '../../api/cash';
 import { AuthContext } from '../../auth/AuthProvider';
 import { makeAuthValue } from '../../test/factories';
 import { server } from '../../test/server';
@@ -13,11 +13,13 @@ import { CashPage } from './CashPage';
 const API = 'http://api.test/api/v1';
 const WRITER = ['cash.read', 'expenses.read', 'expenses.write'];
 
-const expense: CashExpense = {
+const expense: Expense = {
   id: 'expense-1',
   number: 'GTO-1',
   branch: 'branch-1',
+  branch_name: 'Providencia',
   cash_session: 'cash-1',
+  method_display: 'Efectivo',
   category: 'Insumos',
   description: 'Toallas',
   amount: '5000.00',
@@ -28,7 +30,7 @@ const expense: CashExpense = {
 };
 
 let status: CashSession['status'];
-let expenses: CashExpense[];
+let expenses: Expense[];
 
 function session(): CashSession {
   const spent = expenses

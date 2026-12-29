@@ -228,6 +228,8 @@ class ExpenseViewSet(TenantModelViewSet):
             queryset = queryset.filter(status=params["status"])
         if params.get("method") in Expense.Method.values:
             queryset = queryset.filter(method=params["method"])
+        if params.get("exclude_method") in Expense.Method.values:
+            queryset = queryset.exclude(method=params["exclude_method"])
         if params.get("category"):
             queryset = queryset.filter(category__iexact=params["category"])
         if params.get("date_from"):
