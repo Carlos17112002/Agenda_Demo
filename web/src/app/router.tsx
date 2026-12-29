@@ -3,6 +3,8 @@ import { createBrowserRouter, Outlet, type RouteObject } from 'react-router-dom'
 import { CompanyChooserPage } from '../features/companies/CompanyChooserPage';
 import { LoginPage } from '../features/auth/LoginPage';
 import { ChangePasswordPage } from '../features/auth/ChangePasswordPage';
+import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage';
+import { ResetPasswordPage } from '../features/auth/ResetPasswordPage';
 import { AgendaPage } from '../features/agenda/AgendaPage';
 import { BillingPage } from '../features/billing/BillingPage';
 import { BrandingPage } from '../features/branding/BrandingPage';
@@ -50,6 +52,8 @@ export const routeObjects: RouteObject[] = [
   { path: '/verificar', element: <VerifyEmailPage /> },
   { path: '/encuesta/:token', element: <BookingSurveyPage /> },
   { path: '/login', element: <LoginPage /> },
+  { path: '/recuperar', element: <ForgotPasswordPage /> },
+  { path: '/restablecer', element: <ResetPasswordPage /> },
   {
     path: '/empresa',
     element: (

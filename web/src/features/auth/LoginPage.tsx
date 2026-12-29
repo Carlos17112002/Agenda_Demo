@@ -100,6 +100,11 @@ export function LoginPage() {
                     {...register('password')}
                   />
                 </Field>
+                <p className="mt-3 text-right text-sm">
+                  <Link to="/recuperar" className="font-medium text-brand hover:underline">
+                    ¿Olvidaste tu contraseña?
+                  </Link>
+                </p>
               </div>
               <Button type="submit" loading={isSubmitting} loadingLabel="Entrando…" className="w-full mt-4">
                 Entrar

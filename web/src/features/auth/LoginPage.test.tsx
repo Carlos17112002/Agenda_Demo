@@ -52,6 +52,14 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Credenciales inválidas.');
   });
 
+  test('ofrece recuperar la contraseña', () => {
+    renderLogin();
+    expect(screen.getByRole('link', { name: '¿Olvidaste tu contraseña?' })).toHaveAttribute(
+      'href',
+      '/recuperar',
+    );
+  });
+
   test('muestra el aviso de empresa suspendida', async () => {
     renderLogin(
       makeAuthValue({

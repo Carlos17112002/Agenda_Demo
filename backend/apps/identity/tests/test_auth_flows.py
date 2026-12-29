@@ -1,6 +1,9 @@
+import re
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -10,6 +13,7 @@ from apps.identity.models import User
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class AuthenticationFlowTests(TestCase):
     def setUp(self):
+        cache.clear()  # The hourly request limit is shared between tests.
         self.user = User.objects.create_user(username="reset@example.com", email="reset@example.com",
             password="Correct-Horse-Battery-983!")
         self.client = APIClient()
@@ -24,6 +28,27 @@ class AuthenticationFlowTests(TestCase):
         self.assertEqual(existing.status_code, 200)
         self.assertEqual(existing.data, missing.data)
         self.assertEqual(len(mail.outbox), 1)
+
+    def _token_from_email(self):
+        link = re.search(r"https?://\S+", mail.outbox[-1].body).group()
+        return parse_qs(urlsplit(link).fragment)["token"][0]
+
+    @override_settings(AGENDA_WEB_BASE_URL="https://panel.test")
+    def test_password_reset_email_links_to_the_panel(self):
+        self._request_reset(self.user.email)
+        self.assertIn("https://panel.test/restablecer#token=", mail.outbox[-1].body)
+        self.assertNotIn("/api/", mail.outbox[-1].body)
+
+    def test_password_reset_replaces_a_temporary_password(self):
+        self.user.must_change_password = True
+        self.user.save(update_fields=["must_change_password"])
+        self._request_reset(self.user.email)
+        response = self.client.post("/api/v1/auth/password-reset/confirm/", {
+            "token": self._token_from_email(), "new_password": "Another-Strong-Horse-284!"
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.must_change_password)
 
     def test_password_reset_hides_a_failed_delivery(self):
         with (patch("apps.identity.views.send_mail", side_effect=OSError("smtp")),
@@ -42,7 +67,7 @@ class AuthenticationFlowTests(TestCase):
         old_refresh = str(RefreshToken.for_user(self.user))
         old_access = str(RefreshToken(old_refresh).access_token)
         self._request_reset(self.user.email)
-        token = mail.outbox[-1].body.split(": ", 1)[1].splitlines()[0]
+        token = self._token_from_email()
         response = self.client.post("/api/v1/auth/password-reset/confirm/", {
             "token": token, "new_password": "Another-Strong-Horse-284!"
         }, format="json")
