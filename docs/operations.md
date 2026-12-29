@@ -21,6 +21,15 @@ El modo temporal sin correo se activa con `DJANGO_EMAIL_BACKEND=django.core.mail
 
 Para habilitar SMTP, cambia el backend a `django.core.mail.backends.smtp.EmailBackend` y proporciona `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_USE_TLS`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD` y `DEFAULT_FROM_EMAIL` con credenciales y remitente verificado del proveedor. El plan gratuito de Render bloquea los puertos 25, 465 y 587, así que Gmail no sirve allí: usa un proveedor con puerto alternativo y TLS, como Brevo (`smtp-relay.brevo.com`, 2525) o Resend (`smtp.resend.com`, 2587). Al activarlo también se abre el registro público de empresas. Los enlaces de activación y de recuperación de contraseña usan `AGENDA_WEB_BASE_URL`, que debe apuntar al panel publicado. Mantén las credenciales en el gestor de secretos del hosting, nunca en el repositorio. Si Render no sincroniza automáticamente el Blueprint, actualiza esas variables manualmente en el servicio.
 
+### Recordatorios de reserva
+
+El flujo `Enviar recordatorios` de GitHub Actions llama a `POST /api/v1/notifications/send-reminders/` con la cabecera `X-Reminders-Token`. Necesita el mismo valor de `BOOKING_REMINDERS_TOKEN` en Render y en los secretos del repositorio; sin él, el endpoint responde `401`.
+
+- Cada reserva recibe un solo recordatorio, unas 24 horas antes. GitHub puede saltarse ejecuciones programadas durante horas, así que cada ejecución también recupera las reservas atrasadas hasta 2 horas antes de la cita.
+- No se recuerda una reserva creada con menos de 24 horas de anticipación. Si se reprograma, se vuelve a recordar para la fecha nueva.
+- Un envío fallido se reintenta hasta 3 veces, con al menos 30 minutos entre intentos, y deja el flujo en rojo.
+- Para mayor puntualidad, cualquier programador externo puede llamar al mismo endpoint; repetir la llamada no duplica correos.
+
 ## WhatsApp
 
 La integración permanece apagada y no envía mensajes. La comprobación de preparación requiere `AGENDA_WHATSAPP_ENABLED=true`, proveedor `meta_cloud`, token, ID del número y nombre/idioma de una plantilla aprobada. Configurar estos valores no activa envíos: antes de implementar el adaptador de entrega también se debe registrar y respetar el consentimiento explícito, la revocación y las reglas de plantillas de Meta. No guardes tokens en la base de datos ni los envíes al navegador.

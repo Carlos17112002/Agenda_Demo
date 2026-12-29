@@ -96,6 +96,7 @@ MERCADOPAGO_PUBLIC_KEY = os.getenv("MERCADOPAGO_PUBLIC_KEY", "").strip()
 MERCADOPAGO_WEBHOOK_SECRET = os.getenv("MERCADOPAGO_WEBHOOK_SECRET", "").strip()
 MERCADOPAGO_MODE = os.getenv("MERCADOPAGO_MODE", "sandbox").strip().lower()
 BILLING_RECONCILE_TOKEN = os.getenv("BILLING_RECONCILE_TOKEN", "").strip()
+BOOKING_REMINDERS_TOKEN = os.getenv("BOOKING_REMINDERS_TOKEN", "").strip()
 BILLING_RECONCILE_INTERVAL_MINUTES = int(
     os.getenv("BILLING_RECONCILE_INTERVAL_MINUTES", "15")
 )
@@ -180,7 +181,7 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 50,
     "DEFAULT_FILTER_BACKENDS": ["rest_framework.filters.SearchFilter", "rest_framework.filters.OrderingFilter"],
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle", "rest_framework.throttling.UserRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"anon": "120/minute", "user": "300/minute", "login": "5/minute", "password_reset": "3/hour", "password_reset_confirm": "10/hour", "registration": "5/hour", "email_verification": "10/hour", "resend_verification": "3/hour", "public": "30/minute", "password_change": "10/hour", "mercadopago_webhook": "30/minute", "billing_reconcile": "5/minute"},
+    "DEFAULT_THROTTLE_RATES": {"anon": "120/minute", "user": "300/minute", "login": "5/minute", "password_reset": "3/hour", "password_reset_confirm": "10/hour", "registration": "5/hour", "email_verification": "10/hour", "resend_verification": "3/hour", "public": "30/minute", "password_change": "10/hour", "mercadopago_webhook": "30/minute", "billing_reconcile": "5/minute", "booking_reminders": "30/minute"},
     "NUM_PROXIES": int(os.getenv("DJANGO_NUM_PROXIES", "0")) or None,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
