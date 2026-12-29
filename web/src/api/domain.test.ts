@@ -176,6 +176,7 @@ describe('servicesApi', () => {
       buffer_before_minutes: 5,
       buffer_after_minutes: 10,
       branches: ['branch-1'],
+      resources: [],
       active: true,
     });
 

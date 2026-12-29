@@ -322,6 +322,22 @@ class PublicBookingReceiptView(PublicBaseView):
         return response
 
 
+class PublicBookingConfirmView(PublicBaseView):
+    """The customer confirms attendance; repeating the request is harmless."""
+
+    def post(self, request, slug, code):
+        company = public_company(slug)
+        booking = find_public_booking(company, code)
+        if booking.status not in Booking.ACTIVE_STATUSES:
+            raise InvalidBookingState("La reserva ya no se puede confirmar.")
+        if booking.start_at <= timezone.now():
+            raise InvalidBookingState("La reserva ya comenzó y no se puede confirmar en línea.")
+        booking = transition_booking(
+            booking=booking, action="confirm", actor=None, reason="Confirmada por el cliente",
+        )
+        return Response(PublicBookingSerializer(booking).data)
+
+
 class PublicBookingCancelView(PublicBaseView):
     def post(self, request, slug, code):
         company = public_company(slug)

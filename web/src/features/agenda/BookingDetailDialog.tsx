@@ -12,6 +12,7 @@ import { Dialog } from '../../components/ui/Dialog';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { formatDateISO, formatDateTime } from '../../lib/dates';
+import { confirmLink } from '../../lib/confirmLink';
 import { BOOKING_STATUS_LABELS, formatMoney } from '../../lib/format';
 
 type Props = {
@@ -47,6 +48,7 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
   const [surveyLink, setSurveyLink] = useState('');
   const [surveyError, setSurveyError] = useState('');
+  const [confirmMessage, setConfirmMessage] = useState('');
 
   useEffect(() => {
     if (!booking) return;
@@ -64,6 +66,7 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
     setRescheduleError(null);
     setSurveyLink('');
     setSurveyError('');
+    setConfirmMessage('');
   }, [booking, timezone]);
 
   const workersQuery = useQuery({
@@ -100,6 +103,10 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
 
   const active = ACTIVE_STATUSES.includes(booking.status);
   const editable = canWrite && active;
+  const attendanceLink =
+    company?.booking_url && booking.status === 'scheduled' && new Date(booking.start_at) > new Date()
+      ? confirmLink(company.booking_url, booking.public_code)
+      : '';
 
   function invalidate() {
     void queryClient.invalidateQueries({ queryKey: ['bookings', companyId] });
@@ -151,6 +158,15 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
       await navigator.clipboard.writeText(surveyLink);
     } catch {
       setSurveyError('No se pudo copiar automáticamente. Selecciona y copia el enlace mostrado.');
+    }
+  }
+
+  async function copyConfirmLink() {
+    try {
+      await navigator.clipboard.writeText(attendanceLink);
+      setConfirmMessage('Enlace copiado. Envíalo al cliente para que confirme su asistencia.');
+    } catch {
+      setConfirmMessage(`Copia este enlace: ${attendanceLink}`);
     }
   }
 
@@ -315,6 +331,11 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
                 Confirmar
               </Button>
             ) : null}
+            {attendanceLink ? (
+              <Button variant="secondary" onClick={() => void copyConfirmLink()}>
+                Copiar enlace para confirmar
+              </Button>
+            ) : null}
             <Button
               variant="secondary"
               loading={busyAction === 'complete'}
@@ -341,6 +362,10 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
               </Button>
             ) : null}
           </div>
+
+          {confirmMessage ? (
+            <p role="status" className="break-all text-sm text-muted">{confirmMessage}</p>
+          ) : null}
 
           {cancelSeriesMode ? (
             <div className="rounded-md border border-danger/40 bg-danger-soft/40 p-3">

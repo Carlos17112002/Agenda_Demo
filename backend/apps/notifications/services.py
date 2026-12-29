@@ -29,6 +29,14 @@ def booking_public_links(booking):
     return f"{base}{page}", f"{base}{page}?reagendar=1"
 
 
+def booking_confirm_link(booking):
+    """Reservation page with the attendance button in focus.
+
+    Confirming needs a tap there: mail scanners open links on their own.
+    """
+    return f"{booking_public_links(booking)[0]}?confirmar=1"
+
+
 def _local_range(booking):
     tz = ZoneInfo(booking.branch.timezone or settings.TIME_ZONE)
     start = booking.start_at.astimezone(tz)
@@ -57,6 +65,8 @@ def _compose(booking, kind):
     if kind == Notification.Kind.BOOKING_CANCELED and booking.canceled_reason:
         lines.append(f"Motivo: {booking.canceled_reason}")
     lines.append("")
+    if booking.status == booking.Status.SCHEDULED and kind != Notification.Kind.BOOKING_CANCELED:
+        lines += ["Confirma tu asistencia aquí:", booking_confirm_link(booking), ""]
     if kind == Notification.Kind.BOOKING_REMINDER:
         cancel_url, reschedule_url = booking_public_links(booking)
         lines += ["¿No puedes asistir? Cancela o reagenda aquí:",

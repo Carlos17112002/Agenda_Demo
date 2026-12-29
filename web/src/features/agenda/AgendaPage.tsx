@@ -20,7 +20,7 @@ import { pickInitialBranchId } from './branchSelection';
 
 const STATUS_OPTIONS: { value: BookingStatus | ''; label: string }[] = [
   { value: '', label: 'Todos los estados' },
-  { value: 'scheduled', label: 'Agendadas' },
+  { value: 'scheduled', label: 'Agendadas (sin confirmar)' },
   { value: 'confirmed', label: 'Confirmadas' },
   { value: 'completed', label: 'Completadas' },
   { value: 'canceled', label: 'Canceladas' },
@@ -260,6 +260,17 @@ export function AgendaPage() {
             ))}
           </select>
         </label>
+
+        <Button
+          variant={status === 'scheduled' ? 'primary' : 'secondary'}
+          aria-pressed={status === 'scheduled'}
+          onClick={() => {
+            setStatus((current) => (current === 'scheduled' ? '' : 'scheduled'));
+            setPage(1);
+          }}
+        >
+          Sin confirmar
+        </Button>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Vista" className="flex rounded-md border border-line bg-panel">

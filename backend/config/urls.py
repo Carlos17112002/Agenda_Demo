@@ -17,7 +17,7 @@ from apps.identity.views import (
 )
 
 from apps.bookings.public import (
-    PublicAvailabilityView, PublicBookingCancelView, PublicBookingConsentView,
+    PublicAvailabilityView, PublicBookingCancelView, PublicBookingConfirmView, PublicBookingConsentView,
     PublicBookingCreateView, PublicBookingDetailView, PublicBookingReceiptView,
     PublicBookingRescheduleView, PublicBookingSurveyView,
     PublicCompanyView,
@@ -32,7 +32,7 @@ from apps.billing.views import (
     SubscriptionPaymentViewSet, SubscriptionViewSet,
 )
 from apps.bookings.views import BookingViewSet
-from apps.catalog.views import ServiceViewSet
+from apps.catalog.views import ResourceViewSet, ServiceViewSet
 from apps.customers.views import CustomerViewSet
 from apps.legal.views import (
     LegalAcceptView, PublicLegalView, SaasLegalView,
@@ -74,6 +74,7 @@ router.register("service-consent-templates", ServiceConsentTemplateViewSet, base
 router.register("service-consent-acceptances", ServiceConsentAcceptanceViewSet, basename="service-consent-acceptance")
 router.register("customers", CustomerViewSet, basename="customer")
 router.register("services", ServiceViewSet, basename="service")
+router.register("resources", ResourceViewSet, basename="resource")
 router.register("workers", WorkerProfileViewSet, basename="worker")
 router.register("working-hours", WorkingHoursViewSet, basename="working-hours")
 router.register("time-off", TimeOffViewSet, basename="time-off")
@@ -170,6 +171,10 @@ urlpatterns = [
     path(
         "api/v1/public/<slug:slug>/bookings/<str:code>/receipt/",
         PublicBookingReceiptView.as_view(), name="public-booking-receipt",
+    ),
+    path(
+        "api/v1/public/<slug:slug>/bookings/<str:code>/confirm/",
+        PublicBookingConfirmView.as_view(), name="public-booking-confirm",
     ),
     path("api/v1/public/<slug:slug>/bookings/<str:code>/cancel/", PublicBookingCancelView.as_view(), name="public-booking-cancel"),
     path(

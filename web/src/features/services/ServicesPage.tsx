@@ -15,6 +15,7 @@ import { Pagination } from '../../components/ui/Pagination';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { formatMoney } from '../../lib/format';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
+import { ResourcesDialog } from './ResourcesDialog';
 import { ServiceFormDialog } from './ServiceFormDialog';
 import { ServiceRecipeDialog } from './ServiceRecipeDialog';
 
@@ -31,6 +32,7 @@ export function ServicesPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Service | null>(null);
   const [recipeService, setRecipeService] = useState<Service | null>(null);
+  const [resourcesOpen, setResourcesOpen] = useState(false);
   const canManageRecipes = can('inventory.write');
 
   const params: ServiceListParams = {
@@ -71,7 +73,14 @@ export function ServicesPage() {
       <PageHeader
         title="Servicios"
         description="Catálogo de servicios, duración, precio y sucursales disponibles."
-        actions={canWrite ? <Button onClick={openCreate}>Nuevo servicio</Button> : null}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setResourcesOpen(true)}>
+              Recursos
+            </Button>
+            {canWrite ? <Button onClick={openCreate}>Nuevo servicio</Button> : null}
+          </div>
+        }
       />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_10rem_10rem]">
@@ -201,6 +210,9 @@ export function ServicesPage() {
             void queryClient.invalidateQueries({ queryKey: ['services', company?.id ?? ''] });
           }}
         />
+      ) : null}
+      {resourcesOpen ? (
+        <ResourcesDialog open canWrite={canWrite} onOpenChange={setResourcesOpen} />
       ) : null}
       {recipeService ? <ServiceRecipeDialog service={recipeService} open onOpenChange={(next) => { if (!next) setRecipeService(null); }} /> : null}
     </section>

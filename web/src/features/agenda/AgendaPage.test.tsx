@@ -278,4 +278,39 @@ describe('AgendaPage', () => {
     expect(screen.getByRole('heading', { name: 'Paula Rojas' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Crear reserva/ })).toBeNull();
   });
+
+  test('marca las reservas sin confirmar y permite filtrarlas', async () => {
+    const urls: string[] = [];
+    useAgendaHandlers(urls);
+    renderAgenda();
+
+    const block = await screen.findByRole('button', { name: /Ana Díaz/ });
+    expect(within(block).getByText('Sin confirmar')).toBeInTheDocument();
+
+    const filter = screen.getByRole('button', { name: 'Sin confirmar' });
+    await userEvent.click(filter);
+    await waitFor(() => expect(urls.at(-1)).toContain('status=scheduled'));
+    expect(filter).toHaveAttribute('aria-pressed', 'true');
+
+    await userEvent.click(filter);
+    expect(filter).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('no marca las reservas confirmadas', async () => {
+    useAgendaHandlers();
+    server.use(
+      http.get('http://api.test/api/v1/bookings/', () =>
+        HttpResponse.json({
+          count: 1,
+          next: null,
+          previous: null,
+          results: [{ ...bookingFixture, status: 'confirmed', status_display: 'Confirmada' }],
+        }),
+      ),
+    );
+    renderAgenda();
+
+    const block = await screen.findByRole('button', { name: /Ana Díaz/ });
+    expect(within(block).queryByText(/Sin confirmar/)).toBeNull();
+  });
 });

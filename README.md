@@ -78,6 +78,7 @@ entorno, pruebas E2E y despliegue con Nginx.
 - `/api/v1/permission-grants/` — grants allow/deny por membresía y sucursal; gestión restringida a propietario/administrador.
 - `/api/v1/customers/` — clientes de la empresa (`customers.read` / `customers.write`); búsqueda por nombre, correo, teléfono o documento y filtro `active`.
 - `/api/v1/services/` — catálogo de servicios con duración, precio, buffers y sucursales opcionales (`catalog.read` / `catalog.write`); filtros `active` y `branch`.
+- `/api/v1/resources/` — cabinas, máquinas y equipos por sucursal con cantidad (`catalog.read` / `catalog.write`); un servicio declara los que ocupa en su campo `resources` y la agenda no permite usar más unidades de las disponibles a la misma hora. Cantidad `0` significa fuera de servicio.
 - `/api/v1/workers/` — trabajadores con sucursales y vínculo opcional a membresía (`workforce.read` / `workforce.write`).
 - `/api/v1/working-hours/` — turnos semanales por trabajador y sucursal; valida solapamientos y orden de horas.
 - `/api/v1/time-off/` — ausencias por trabajador y sucursal opcional.
@@ -107,6 +108,7 @@ entorno, pruebas E2E y despliegue con Nginx.
 - `/api/v1/saas/payments/`, `/api/v1/saas/invoices/` y `/api/v1/saas/companies/` — lectura global con filtros por empresa, plan, suscripción y estado; `POST /saas/companies/{id}/change-status/` suspende o cierra una empresa.
 - `GET /api/v1/saas/summary/` — métricas del panel: empresas por estado, suscripciones por estado efectivo, MRR, ingresos del mes y pruebas por vencer.
 - `GET /api/v1/public/<slug>/` — perfil público de la empresa con sucursales, servicios y trabajadores activos (sin datos internos) y su bloque `branding`.
+- `POST /api/v1/public/<slug>/bookings/<code>/confirm/` — el cliente confirma su asistencia. Los correos de reserva y recordatorio enlazan a la página de la reserva con `?confirmar=1`; abrir el enlace no confirma, hay que pulsar el botón.
 - `/b/<slug>/` — página pública de reservas con la marca de la empresa (logo, nombre, colores, fondo claro u oscuro y favicon). `/b/<slug>/reserva/<code>/` abre el detalle o la cancelación de una reserva existente. Consume los mismos endpoints públicos y no duplica la lógica de agenda.
 - `/api/v1/public/<slug>/availability/` — disponibilidad pública por sucursal, servicio, trabajador y fecha.
 - `POST /api/v1/public/<slug>/bookings/` — reserva pública con datos de contacto; reutiliza el cliente por correo, crea la reserva y envía confirmación.
@@ -165,7 +167,7 @@ Variables: `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_
 
 ## Despliegue en Render
 
-`render.yaml` define una API Django (Gunicorn + WhiteNoise) con PostgreSQL gratuito y el panel web como sitio estático. En Render: **New → Blueprint**, conecta el repositorio y completa las variables marcadas como secretas (`AGENDA_SUPERADMIN_EMAIL`, `AGENDA_SUPERADMIN_PASSWORD`, `AGENDA_SUPERADMIN_FIRST_NAME`).
+`render.yaml` define una API Django (Gunicorn + WhiteNoise) y el panel web como sitio estático. La base PostgreSQL está en Neon (proyecto `agenda`, São Paulo): copia su cadena de conexión directa, sin `-pooler`, en `DATABASE_URL`. En Render: **New → Blueprint**, conecta el repositorio y completa las variables marcadas como secretas (`DATABASE_URL`, `AGENDA_SUPERADMIN_EMAIL`, `AGENDA_SUPERADMIN_PASSWORD`, `AGENDA_SUPERADMIN_FIRST_NAME`).
 
 El cron job que envía los recordatorios de reservas a 24 horas (`send_booking_reminders`, cada hora) está definido pero comentado porque Render no ofrece cron jobs en el plan free; al pasar la cuenta a Starter o superior, descomenta ese bloque del blueprint.
 
@@ -179,7 +181,7 @@ Cuando ambos servicios estén vivos:
 - Panel: `https://agenda-demo-panel.onrender.com`
 - Admin Django: `https://agenda-demo-api.onrender.com/admin/`
 
-El plan gratuito duerme la API tras 15 minutos sin tráfico (el primer acceso tarda ~1 minuto) y la base PostgreSQL gratuita expira; los archivos subidos a `MEDIA_ROOT` se pierden en cada redeploy. El arranque ejecuta `bootstrap_superadmin`: crea el superadmin desde las variables solo si no existe.
+El plan gratuito duerme la API tras 15 minutos sin tráfico (el primer acceso tarda ~1 minuto) y Neon suspende la base sin uso (se reactiva sola en la siguiente consulta); los archivos subidos a `MEDIA_ROOT` se pierden en cada redeploy. El arranque ejecuta `bootstrap_superadmin`: crea el superadmin desde las variables solo si no existe.
 
 ### Cobro con Mercado Pago
 

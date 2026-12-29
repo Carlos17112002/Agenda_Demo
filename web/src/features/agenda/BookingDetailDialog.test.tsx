@@ -229,4 +229,22 @@ describe('BookingDetailDialog', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  test('copia el enlace para que el cliente confirme una cita futura', async () => {
+    const user = userEvent.setup();
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    renderDetail({ initial: { ...baseBooking, start_at: future } });
+
+    await user.click(screen.getByRole('button', { name: 'Copiar enlace para confirmar' }));
+
+    expect(await screen.findByText(/Enlace copiado/)).toBeInTheDocument();
+    const copied = await navigator.clipboard.readText();
+    expect(new URL(copied).pathname).toBe('/b/estudio-aurora/reserva/ABCDEFGHIJ/');
+    expect(new URL(copied).search).toBe('?confirmar=1');
+  });
+
+  test('no ofrece el enlace si la cita ya pasó', () => {
+    renderDetail({ initial: { ...baseBooking, start_at: '2020-01-01T12:00:00Z' } });
+    expect(screen.queryByRole('button', { name: 'Copiar enlace para confirmar' })).toBeNull();
+  });
 });

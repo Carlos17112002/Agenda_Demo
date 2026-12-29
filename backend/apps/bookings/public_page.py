@@ -27,6 +27,7 @@ class PublicBookingPageView(View):
             "detail_base": reverse("public-booking-detail", args=[company.slug, "CODE"]),
             "consents_base": f'{reverse("public-booking-detail", args=[company.slug, "CODE"])}consents/',
             "receipt_base": reverse("public-booking-receipt", args=[company.slug, "CODE"]),
+            "confirm_base": reverse("public-booking-confirm", args=[company.slug, "CODE"]),
             "cancel_base": reverse("public-booking-cancel", args=[company.slug, "CODE"]),
             "reschedule_base": reverse("public-booking-reschedule", args=[company.slug, "CODE"]),
             "web_base_url": settings.AGENDA_WEB_BASE_URL,
