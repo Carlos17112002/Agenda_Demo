@@ -73,6 +73,7 @@ export function CustomerPackagesDialog({
     void queryClient.invalidateQueries({ queryKey: ['sales', companyId] });
     void queryClient.invalidateQueries({ queryKey: ['sales-summary', companyId] });
     void queryClient.invalidateQueries({ queryKey: ['cash-summary', companyId] });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.cashSessions(companyId) });
   }
 
   const sell = useMutation({
@@ -247,7 +248,7 @@ export function CustomerPackagesDialog({
               <Field
                 label="Medio de pago"
                 htmlFor="sell-method"
-                hint={method === 'cash' ? 'Necesita una caja abierta en la sucursal.' : undefined}
+                hint={method === 'cash' ? 'Necesita una caja abierta en la sucursal. Se abre en la sección Caja.' : undefined}
               >
                 <Select
                   id="sell-method"

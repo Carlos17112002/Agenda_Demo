@@ -3,7 +3,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from django.db import models
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Count, F, Q
 from django.utils import timezone
 
 from apps.tenancy.models import Branch, TenantScopedModel
@@ -77,17 +77,16 @@ class CashSession(TenantScopedModel):
 
     @property
     def cash_sales_total(self):
-        total = self.payments.filter(
-            method=PaymentRecord.Method.CASH, status=PaymentRecord.Status.COMPLETED,
-        ).aggregate(total=Sum("amount"))["total"]
-        return total or Decimal("0")
+        # Summed in Python so that lists can use their prefetched payments.
+        return sum((payment.amount for payment in self.payments.all()
+                    if payment.method == PaymentRecord.Method.CASH
+                    and payment.status == PaymentRecord.Status.COMPLETED), Decimal("0"))
 
     @property
     def cash_expenses_total(self):
-        total = self.expenses.filter(
-            method=Expense.Method.CASH, status=Expense.Status.ACTIVE,
-        ).aggregate(total=Sum("amount"))["total"]
-        return total or Decimal("0")
+        return sum((expense.amount for expense in self.expenses.all()
+                    if expense.method == Expense.Method.CASH
+                    and expense.status == Expense.Status.ACTIVE), Decimal("0"))
 
     @property
     def expected_cash(self):

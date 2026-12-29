@@ -1,6 +1,8 @@
 from decimal import Decimal
 
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from apps.identity.models import Membership
 from apps.sales.models import CashSession, Expense
@@ -53,6 +55,26 @@ class CashAndExpenseApiTests(SalesScenarioMixin, TestCase):
         self.assertEqual(again.status_code, 200)
         self.assertEqual(CashSession.objects.get(pk=cash["id"]).closing_amount,
                          Decimal("23000"))
+
+    def test_listing_sessions_does_not_query_each_one(self):
+        def queries():
+            with CaptureQueriesContext(connection) as captured:
+                response = self.client.get("/api/v1/cash-sessions/")
+            self.assertEqual(response.status_code, 200)
+            return len(captured), response.data["results"]
+
+        first = self.open_cash(opening="5000").data
+        sale = self.create_sale().data
+        self.complete_cash(sale["id"], "19000", first["id"])
+        baseline, rows = queries()
+        self.assertEqual(rows[0]["expected_cash"], "24000.00")
+        for _ in range(3):
+            self.client.post(f"/api/v1/cash-sessions/{first['id']}/close/",
+                             {"closing_amount": "24000"}, format="json")
+            first = self.open_cash(opening="24000").data
+        count, rows = queries()
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(count, baseline)
 
     def test_cash_expense_requires_open_session(self):
         response = self.client.post("/api/v1/expenses/", {

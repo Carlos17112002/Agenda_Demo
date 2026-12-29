@@ -95,7 +95,13 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 - `/api/v1/session-packages/` administra los planes y `/api/v1/customer-packages/` los vende y muestra el saldo. La venta pasa por el flujo normal: entra en caja y reportes, y se anula solo si no hay citas usando el plan.
 - Cada cita puede usar un plan del cliente que incluya el servicio, tenga sesiones y no venza antes de ese día; una serie descuenta una por cita o no crea ninguna. «No asistió» gasta la sesión, pero el equipo puede devolverla desde el detalle. Con la comisión ya calculada no se cambia el plan.
 - La web crea planes desde Servicios, los vende y consulta desde Clientes («Planes») y los propone al agendar. Migraciones: `catalog 0003`, `sales 0006` y `bookings 0005`.
-- Pendiente: la app móvil y el portal público no eligen planes (el equipo puede asociarlos después desde la web), y la web todavía no abre cajas, necesarias para vender en efectivo.
+- Pendiente: la app móvil y el portal público no eligen planes (el equipo puede asociarlos después desde la web).
+
+### Caja en la web
+
+- La sección Caja abre y cierra la caja de cada sucursal con `/api/v1/cash-sessions/`: muestra monto inicial, ventas y gastos en efectivo, el esperado y la diferencia con lo contado, más el historial de cajas cerradas. Ver exige `cash.read`; abrir y cerrar, `cash.manage`.
+- La API suma los pagos ya cargados de cada caja, sin una consulta por fila.
+- Pendiente: registrar gastos desde la web (la API ya los admite) y abrir o cerrar cajas desde la app móvil.
 
 ### Inventario — recetas de servicios y consumo automático
 

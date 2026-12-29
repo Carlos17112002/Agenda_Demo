@@ -16,7 +16,6 @@ import { Pagination } from '../../components/ui/Pagination';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { formatMoney } from '../../lib/format';
 
-const PAGE_SIZE = 20;
 const LINE_KINDS = { product: 'Producto', service: 'Servicio', package: 'Plan de sesiones' };
 
 export function SalesPage() {
@@ -97,7 +96,7 @@ export function SalesPage() {
               </tbody>
             </table>
           </div>
-          <Pagination page={page} pageSize={PAGE_SIZE} count={sales.data.count} onPage={setPage} />
+          <Pagination page={page} count={sales.data.count} onPage={setPage} />
         </>
       ) : null}
       <SaleDetailDialog sale={selected} onClose={() => setSelected(null)} />
