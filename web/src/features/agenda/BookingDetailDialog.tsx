@@ -132,6 +132,7 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
     void queryClient.invalidateQueries({ queryKey: ['availability', companyId] });
     void queryClient.invalidateQueries({ queryKey: ['package-options', companyId] });
     void queryClient.invalidateQueries({ queryKey: ['customer-packages', companyId] });
+    void queryClient.invalidateQueries({ queryKey: ['customer-history', companyId] });
   }
 
   async function runAction(action: BookingAction, reason = '') {

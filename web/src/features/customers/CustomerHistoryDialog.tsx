@@ -10,6 +10,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { formatDateTime } from '../../lib/dates';
+import { CustomerSummary } from './CustomerSummary';
 
 export function CustomerHistoryDialog({
   customer,
@@ -56,6 +57,7 @@ export function CustomerHistoryDialog({
           onRetry={() => void query.refetch()}
         />
       ) : null}
+      <CustomerSummary summary={query.data?.booking_summary} />
       {query.isSuccess && events.length === 0 ? (
         <EmptyState
           title="Sin actividad"
