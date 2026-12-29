@@ -12,10 +12,20 @@ import type {
 
 export function createAuthGateway(client: ApiClient): AuthGateway {
   return {
+    // Sin auth: un 401 aquí no debe disparar otra renovación. La de refresh se
+    // esperaría a sí misma y dejaría el panel cargando para siempre.
     login: (email, password) =>
-      client.post<LoginResponse>('/api/v1/auth/token/', { email, password }),
+      client.request<LoginResponse>('/api/v1/auth/token/', {
+        method: 'POST',
+        body: { email, password },
+        auth: false,
+      }),
     refresh: (refresh) =>
-      client.post<RefreshResponse>('/api/v1/auth/token/refresh/', { refresh }),
+      client.request<RefreshResponse>('/api/v1/auth/token/refresh/', {
+        method: 'POST',
+        body: { refresh },
+        auth: false,
+      }),
     companies: () => client.get<CompanySummary[]>('/api/v1/companies/mine/?include=all'),
     createContext: (companyId) =>
       client.post<TenantContextResponse>('/api/v1/tenant-contexts/', { company: companyId }),
