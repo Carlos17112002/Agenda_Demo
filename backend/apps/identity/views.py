@@ -109,7 +109,11 @@ class PasswordResetRequestView(APIView):
         if user:
             token = signing.dumps({"uid": str(user.pk), "epoch": int(user.jwt_valid_after.timestamp()) if user.jwt_valid_after else 0}, salt="identity.password-reset")
             reset_url = request.build_absolute_uri(reverse("password-reset-confirm"))
-            send_mail("Restablece tu contraseña", f"Usa este token en {reset_url}: {token}\nEl enlace vence en una hora.", None, [user.email])
+            try:
+                send_mail("Restablece tu contraseña", f"Usa este token en {reset_url}: {token}\nEl enlace vence en una hora.", None, [user.email])
+            except Exception:
+                # An error response would reveal that the account exists.
+                logger.exception("password_reset_email_failed user_id=%s", user.pk)
         return Response({"detail": "Si la cuenta existe, enviaremos instrucciones para restablecer la contraseña."}, status=status.HTTP_200_OK)
 
 class PasswordResetConfirmSerializer(serializers.Serializer):

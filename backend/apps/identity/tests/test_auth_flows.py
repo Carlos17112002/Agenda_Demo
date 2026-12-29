@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -23,6 +24,12 @@ class AuthenticationFlowTests(TestCase):
         self.assertEqual(existing.status_code, 200)
         self.assertEqual(existing.data, missing.data)
         self.assertEqual(len(mail.outbox), 1)
+
+    def test_password_reset_hides_a_failed_delivery(self):
+        with (patch("apps.identity.views.send_mail", side_effect=OSError("smtp")),
+              self.assertLogs("agenda.security", level="ERROR")):
+            response = self._request_reset(self.user.email)
+        self.assertEqual(response.status_code, 200)
 
     @override_settings(EMAIL_DELIVERY_DISABLED=True)
     def test_password_reset_is_unavailable_when_email_is_disabled(self):
