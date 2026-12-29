@@ -222,6 +222,12 @@ class SaleReturnInputSerializer(RejectCompanyMixin, serializers.Serializer):
     lines = SaleReturnLineInputSerializer(many=True, allow_empty=False)
 
 
+class BookingPaymentInputSerializer(RejectCompanyMixin, serializers.Serializer):
+    method = serializers.ChoiceField(choices=PaymentRecord.Method.choices)
+    amount = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=Decimal("0.01"))
+    reference = serializers.CharField(required=False, allow_blank=True, max_length=120)
+
+
 class ReasonSerializer(serializers.Serializer):
     reason = serializers.CharField(required=False, allow_blank=True, max_length=240)
 

@@ -324,6 +324,11 @@ def set_booking_package(*, booking, customer_package, actor=None):
                 "La comisión de esta cita ya se calculó; no se puede cambiar el plan."
             )
         if customer_package is not None:
+            from apps.sales.booking_payments import booking_paid_total
+            if booking_paid_total(current):
+                raise InvalidBookingState(
+                    "Esta reserva tiene pagos registrados. Quítalos antes de usar un plan."
+                )
             customer_package = reserve_package_session(
                 customer_package=customer_package, company=current.company,
                 customer=current.customer, service=current.service,

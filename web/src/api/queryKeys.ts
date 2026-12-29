@@ -18,6 +18,8 @@ export const queryKeys = {
   publicLegal: () => ['public-legal'] as const,
   saasLegal: () => ['saas-legal'] as const,
   bookings: (companyId: UUID, params: BookingListParams) => list('bookings', companyId, params),
+  bookingPayments: (companyId: UUID, bookingId: UUID) =>
+    ['booking-payments', companyId, bookingId] as const,
   availability: (companyId: UUID, params: AvailabilityParams) =>
     list('availability', companyId, params),
   customers: (companyId: UUID, params: CustomerListParams) => list('customers', companyId, params),
