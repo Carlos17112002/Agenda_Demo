@@ -18,6 +18,7 @@ import { Pagination } from '../../components/ui/Pagination';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { formatDateTime } from '../../lib/dates';
 import { formatMoney, parseAmount } from '../../lib/format';
+import { CashExpenseList, CashExpensesDialog } from './CashExpenses';
 
 const DEFAULT_ZONE = 'America/Santiago';
 const AMOUNT_ERROR = 'Ingresa el monto sin puntos de miles. Puede ser 0.';
@@ -46,12 +47,14 @@ export function CashPage() {
   const { company, bootstrap, can } = useAuth();
   const companyId = company?.id ?? '';
   const canManage = can('cash.manage');
+  const canSpend = can('expenses.read') || can('expenses.write');
   const queryClient = useQueryClient();
   const branches = bootstrap?.branches ?? [];
   const [branch, setBranch] = useState('');
   const [page, setPage] = useState(1);
   const [opening, setOpening] = useState<BranchOption | null>(null);
   const [closing, setClosing] = useState<CashSession | null>(null);
+  const [spending, setSpending] = useState<CashSession | null>(null);
   const [selected, setSelected] = useState<CashSession | null>(null);
   const [message, setMessage] = useState('');
 
@@ -118,19 +121,31 @@ export function CashPage() {
               {session.notes ? (
                 <p className="mt-3 whitespace-pre-line text-sm text-muted">{session.notes}</p>
               ) : null}
-              {canManage ? (
-                <Button
-                  className="mt-4"
-                  onClick={() => {
-                    setMessage('');
-                    setClosing(session);
-                    // Other people may have charged since this page loaded.
-                    void openQuery.refetch();
-                  }}
-                >
-                  Cerrar caja
-                </Button>
-              ) : null}
+              <div className="mt-4 flex flex-wrap gap-2">
+                {canManage ? (
+                  <Button
+                    onClick={() => {
+                      setMessage('');
+                      setClosing(session);
+                      // Other people may have charged since this page loaded.
+                      void openQuery.refetch();
+                    }}
+                  >
+                    Cerrar caja
+                  </Button>
+                ) : null}
+                {canSpend ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setMessage('');
+                      setSpending(session);
+                    }}
+                  >
+                    Gastos
+                  </Button>
+                ) : null}
+              </div>
             </li>
           ))}
           {withoutCash.map((item) => (
@@ -248,6 +263,13 @@ export function CashPage() {
           onSettled={refresh}
         />
       ) : null}
+      {spending ? (
+        <CashExpensesDialog
+          session={openSessions.find((item) => item.id === spending.id) ?? spending}
+          when={when}
+          onClose={() => setSpending(null)}
+        />
+      ) : null}
       {selected ? (
         <Dialog
           open
@@ -281,6 +303,7 @@ export function CashPage() {
           {selected.closing_notes ? (
             <Note title="Nota de cierre" text={selected.closing_notes} />
           ) : null}
+          {can('expenses.read') ? <CashExpenseList session={selected} when={when} /> : null}
         </Dialog>
       ) : null}
     </section>

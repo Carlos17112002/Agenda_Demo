@@ -101,7 +101,8 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 
 - La sección Caja abre y cierra la caja de cada sucursal con `/api/v1/cash-sessions/`: muestra monto inicial, ventas y gastos en efectivo, el esperado y la diferencia con lo contado, más el historial de cajas cerradas. Ver exige `cash.read`; abrir y cerrar, `cash.manage`.
 - La API suma los pagos ya cargados de cada caja, sin una consulta por fila.
-- Pendiente: registrar gastos desde la web (la API ya los admite) y abrir o cerrar cajas desde la app móvil.
+- «Gastos» registra los pagos hechos con el efectivo de una caja abierta (categoría, monto, descripción y boleta) y permite anularlos antes del cierre. Ver exige `expenses.read`; registrar y anular, `expenses.write`, que recepción no tiene por defecto. El detalle de una caja cerrada muestra sus gastos.
+- Pendiente: registrar desde la web gastos pagados con otros medios (la API ya los admite) y abrir o cerrar cajas desde la app móvil.
 
 ### Inventario — recetas de servicios y consumo automático
 

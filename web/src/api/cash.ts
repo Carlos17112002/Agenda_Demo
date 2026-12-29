@@ -24,23 +24,48 @@ export type CashSession = {
   closed_by_email: string | null;
 };
 
+/** Expense paid with the cash of a drawer. */
+export type CashExpense = {
+  id: UUID;
+  number: string;
+  branch: UUID;
+  cash_session: UUID | null;
+  category: string;
+  description: string;
+  amount: string;
+  reference: string;
+  incurred_at: ISODateTime;
+  status: 'active' | 'canceled';
+  created_by_email: string | null;
+};
+
+export type CashExpenseInput = {
+  branch: UUID;
+  cash_session: UUID;
+  method: 'cash';
+  category: string;
+  amount: string;
+  description?: string;
+  reference?: string;
+};
+
 export type OpenCashInput = { branch: UUID; opening_amount: string; notes?: string };
 export type CloseCashInput = { closing_amount: string; closing_notes?: string };
 export type CashHistoryParams = { branch?: UUID; page: number };
 
 export function createCashApi(client: ApiClient) {
+  async function all<T>(path: string, params: Record<string, string>) {
+    const results: T[] = [];
+    for (let page = 1; ; page += 1) {
+      const data = await client.get<Paginated<T>>(path, { ...params, page });
+      results.push(...data.results);
+      if (!data.next) return results;
+    }
+  }
+
   return {
     /** At most one per branch. */
-    async listOpen() {
-      const results: CashSession[] = [];
-      for (let page = 1; ; page += 1) {
-        const data = await client.get<Paginated<CashSession>>('/api/v1/cash-sessions/', {
-          status: 'open', page,
-        });
-        results.push(...data.results);
-        if (!data.next) return results;
-      }
-    },
+    listOpen: () => all<CashSession>('/api/v1/cash-sessions/', { status: 'open' }),
 
     listClosed: (params: CashHistoryParams) =>
       client.get<Paginated<CashSession>>('/api/v1/cash-sessions/', { ...params, status: 'closed' }),
@@ -49,6 +74,13 @@ export function createCashApi(client: ApiClient) {
 
     close: (id: UUID, input: CloseCashInput) =>
       client.post<CashSession>(`/api/v1/cash-sessions/${id}/close/`, input),
+
+    listExpenses: (session: UUID) =>
+      all<CashExpense>('/api/v1/expenses/', { cash_session: session, method: 'cash' }),
+
+    createExpense: (input: CashExpenseInput) => client.post<CashExpense>('/api/v1/expenses/', input),
+
+    cancelExpense: (id: UUID) => client.post<CashExpense>(`/api/v1/expenses/${id}/cancel/`, {}),
   };
 }
 
