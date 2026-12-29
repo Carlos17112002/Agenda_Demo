@@ -868,7 +868,7 @@ class AppState extends ChangeNotifier {
       body: {
         'installation_id': installationId,
         'platform': platform,
-        'app_version': '1.0.1',
+        'app_version': '1.0.2',
         'locale': 'es-CL',
       },
     );
