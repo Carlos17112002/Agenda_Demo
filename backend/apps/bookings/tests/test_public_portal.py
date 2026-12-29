@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -18,6 +19,7 @@ from .utils import BookingScenarioMixin, future_day, local_dt, parse_api_datetim
 
 class PublicPortalTests(BookingScenarioMixin, TestCase):
     def setUp(self):
+        cache.clear()  # The per-minute request limit is shared between tests.
         self.build_scenario()
         self.public = APIClient()
         self.slug = self.company.slug

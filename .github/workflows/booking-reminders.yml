@@ -1,0 +1,44 @@
+name: Enviar recordatorios
+
+on:
+  schedule:
+    # GitHub se salta ejecuciones; pedir más de una por hora mejora la puntualidad
+    # y repetir no duplica correos.
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: booking-reminders
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Enviar recordatorios de reserva
+        env:
+          API_URL: https://agenda-demo-api.onrender.com
+          REMINDERS_TOKEN: ${{ secrets.BOOKING_REMINDERS_TOKEN }}
+        run: |
+          if [ -z "$REMINDERS_TOKEN" ]; then
+            echo "Falta el secreto BOOKING_REMINDERS_TOKEN."
+            exit 1
+          fi
+          # Render gratis duerme la API: la primera respuesta puede tardar.
+          curl --fail --silent --show-error --output /dev/null \
+            --retry 6 --retry-all-errors --retry-delay 10 --max-time 90 "$API_URL/health/"
+          failed=0
+          for attempt in $(seq 1 20); do
+            result=$(curl --fail-with-body --silent --show-error --max-time 90 \
+              -X POST "$API_URL/api/v1/notifications/send-reminders/" \
+              -H "X-Reminders-Token: $REMINDERS_TOKEN") || { echo "$result"; exit 1; }
+            echo "$result"
+            failed=$((failed + $(echo "$result" | jq .failed)))
+            if [ "$(echo "$result" | jq .remaining)" = 0 ]; then break; fi
+          done
+          if [ "$failed" -gt 0 ]; then
+            echo "$failed recordatorios no salieron; se reintentan en la próxima ejecución."
+            exit 1
+          fi

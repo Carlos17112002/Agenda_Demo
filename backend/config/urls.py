@@ -34,6 +34,7 @@ from apps.billing.views import (
 from apps.bookings.views import BookingViewSet
 from apps.catalog.views import ResourceViewSet, ServiceViewSet, SessionPackageViewSet
 from apps.customers.views import CustomerViewSet
+from apps.notifications.views import SendBookingRemindersView
 from apps.legal.views import (
     LegalAcceptView, PublicLegalView, SaasLegalView,
     ServiceConsentAcceptanceViewSet, ServiceConsentTemplateViewSet,
@@ -224,6 +225,8 @@ urlpatterns = [
          FakeAddonCheckoutView.as_view(), name="billing-fake-addon-checkout"),
     path("api/v1/billing/mercadopago/webhook/", MercadoPagoWebhookView.as_view(),
          name="mercadopago-webhook"),
+    path("api/v1/notifications/send-reminders/", SendBookingRemindersView.as_view(),
+         name="send-booking-reminders"),
     path("api/v1/billing/reconcile/", BillingReconcileView.as_view(),
          name="billing-reconcile"),
     path("api/v1/subscription/invoices/<uuid:pk>/pdf/",

@@ -7,7 +7,7 @@ from apps.notifications.services import send_due_reminders
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
 def send_booking_reminders(self):
-    """Envía recordatorios de reservas que comienzan entre 24 y 25 horas.
+    """Envía el recordatorio de las reservas de las próximas 25 horas que aún no lo tienen.
 
     Está pensado para ejecutarse cada hora (vía Celery Beat o cron externo).
     """

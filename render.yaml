@@ -35,6 +35,9 @@ services:
         sync: false
       - key: DEFAULT_FROM_EMAIL
         sync: false
+      # El mismo valor va en el secreto BOOKING_REMINDERS_TOKEN de GitHub Actions.
+      - key: BOOKING_REMINDERS_TOKEN
+        sync: false
       - key: AGENDA_WEB_BASE_URL
         value: https://agenda-demo-panel.onrender.com
       - key: BILLING_GATEWAY

@@ -1,9 +1,11 @@
+import time
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
+from django.db.models import Count, Max
 from django.urls import reverse
 from django.utils import timezone
 
@@ -20,6 +22,9 @@ SUBJECTS = {
 
 REMINDER_LEAD = timedelta(hours=24)
 REMINDER_WINDOW = timedelta(hours=1)
+REMINDER_MIN_LEAD = timedelta(hours=2)
+REMINDER_RETRY_AFTER = timedelta(minutes=30)
+REMINDER_MAX_ATTEMPTS = 3
 
 
 def booking_public_links(booking):
@@ -78,9 +83,10 @@ def _compose(booking, kind):
 
 
 def deliver_notification(notification_id):
+    """Send a pending notification; returns whether it went out."""
     notification = Notification.objects.filter(pk=notification_id).first()
     if notification is None or notification.status != Notification.Status.PENDING:
-        return
+        return False
     try:
         send_mail(notification.subject, notification.body, settings.DEFAULT_FROM_EMAIL,
                   [notification.recipient_email], fail_silently=False)
@@ -88,14 +94,18 @@ def deliver_notification(notification_id):
         notification.status = Notification.Status.FAILED
         notification.error = str(exc)[:500]
         notification.save(update_fields=["status", "error", "updated_at"])
-        return
+        return False
     notification.status = Notification.Status.SENT
     notification.sent_at = timezone.now()
     notification.save(update_fields=["status", "sent_at", "updated_at"])
+    return True
 
 
-def queue_booking_notification(booking, kind):
-    """Persist an email record and send it only after the surrounding transaction commits."""
+def queue_booking_notification(booking, kind, deliver=True):
+    """Persist an email record and send it only after the surrounding transaction commits.
+
+    With `deliver=False` the caller sends it.
+    """
     if settings.EMAIL_DELIVERY_DISABLED:
         return None
     recipient = (booking.customer.email or "").strip()
@@ -106,38 +116,65 @@ def queue_booking_notification(booking, kind):
         company=booking.company, booking=booking, kind=kind,
         recipient_email=recipient, subject=subject, body=body,
     )
-    transaction.on_commit(lambda: deliver_notification(notification.pk))
+    if deliver:
+        transaction.on_commit(lambda: deliver_notification(notification.pk))
     return notification
 
 
-def send_due_reminders(now=None):
-    """Queue 24h reminders for active bookings starting within the next hour-ish window.
+def _reminder_is_due(booking, now):
+    """Whether this booking still needs a reminder for its current date."""
+    history = Notification.objects.filter(booking=booking)
+    rescheduled_at = (history.filter(kind=Notification.Kind.BOOKING_RESCHEDULED)
+                      .aggregate(last=Max("created_at"))["last"])
+    # A booking made on short notice was just confirmed: a reminder adds nothing.
+    if (rescheduled_at or booking.created_at) > booking.start_at - REMINDER_LEAD:
+        return False
+    reminders = history.filter(kind=Notification.Kind.BOOKING_REMINDER)
+    if rescheduled_at:
+        reminders = reminders.filter(created_at__gt=rescheduled_at)
+    if reminders.exclude(status=Notification.Status.FAILED).exists():
+        return False
+    failures = reminders.aggregate(total=Count("pk"), last=Max("created_at"))
+    if failures["total"] >= REMINDER_MAX_ATTEMPTS:
+        return False
+    return failures["last"] is None or failures["last"] <= now - REMINDER_RETRY_AFTER
 
-    Meant to run hourly: bookings are selected when they enter the 24-25 hour
-    window, pending/sent reminders are skipped so each booking is reminded once,
-    and failed deliveries are retried by the following run.
+
+def send_due_reminders(now=None, max_seconds=None):
+    """Remind once, about a day ahead, of each active booking.
+
+    The scheduler may skip hours, so every run also catches up with bookings
+    that entered the 24-25 hour window earlier, until REMINDER_MIN_LEAD before
+    they start. Failed deliveries are retried by later runs. With `max_seconds`
+    the run stops early and reports how many bookings are left as `remaining`.
     """
     from apps.bookings.models import Booking
 
     now = now or timezone.now()
-    window_start = now + REMINDER_LEAD
-    window_end = window_start + REMINDER_WINDOW
-    candidates = (Booking.objects.filter(
-        status__in=Booking.ACTIVE_STATUSES, start_at__gte=window_start, start_at__lt=window_end,
-    ).exclude(customer__email="").values_list("pk", flat=True))
+    started = time.monotonic()
+    candidates = list(Booking.objects.filter(
+        status__in=Booking.ACTIVE_STATUSES,
+        start_at__gte=now + REMINDER_MIN_LEAD, start_at__lt=now + REMINDER_LEAD + REMINDER_WINDOW,
+    ).exclude(customer__email="").order_by("start_at", "pk").values_list("pk", flat=True))
 
-    queued = skipped = 0
-    for pk in list(candidates):
+    result = {"queued": 0, "skipped": 0, "failed": 0, "remaining": 0}
+    for position, pk in enumerate(candidates):
+        if max_seconds is not None and time.monotonic() - started >= max_seconds:
+            result["remaining"] = len(candidates) - position
+            break
         with transaction.atomic():
             booking = (Booking.objects.select_for_update(of=("self",))
                        .select_related("company", "branch", "customer", "worker", "service")
                        .get(pk=pk))
-            already = Notification.objects.filter(
-                booking=booking, kind=Notification.Kind.BOOKING_REMINDER,
-                status__in=[Notification.Status.PENDING, Notification.Status.SENT],
-            ).exists()
-            if already or queue_booking_notification(booking, Notification.Kind.BOOKING_REMINDER) is None:
-                skipped += 1
-            else:
-                queued += 1
-    return {"queued": queued, "skipped": skipped}
+            notification = None
+            if booking.status in Booking.ACTIVE_STATUSES and _reminder_is_due(booking, now):
+                notification = queue_booking_notification(
+                    booking, Notification.Kind.BOOKING_REMINDER, deliver=False,
+                )
+        if notification is None:
+            result["skipped"] += 1
+        elif deliver_notification(notification.pk):
+            result["queued"] += 1
+        else:
+            result["failed"] += 1
+    return result
