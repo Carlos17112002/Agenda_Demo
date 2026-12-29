@@ -296,4 +296,31 @@ describe('BookingDetailDialog', () => {
     renderDetail({ initial: { ...baseBooking, start_at: '2020-01-01T12:00:00Z' } });
     expect(screen.queryByRole('button', { name: 'Copiar enlace para confirmar' })).toBeNull();
   });
+
+  test('ofrece avisar por WhatsApp solo en citas próximas', async () => {
+    const start = new Date(Date.now() + 86_400_000).toISOString();
+    const initial = { ...baseBooking, start_at: start, customer_phone: '9 1234 5678' };
+    renderDetail({ initial });
+
+    const link = await screen.findByRole('link', { name: 'Avisar por WhatsApp' });
+    const url = new URL(link.getAttribute('href')!);
+    expect(url.pathname).toBe('/56912345678');
+    expect(url.searchParams.get('text')).toContain('Corte de cabello');
+    expect(url.searchParams.get('text')).toContain('/reserva/ABCDEFGHIJ/?confirmar=1');
+  });
+
+  test('no ofrece WhatsApp en citas pasadas', () => {
+    renderDetail({
+      initial: { ...baseBooking, start_at: '2020-01-01T13:00:00Z', customer_phone: '912345678' },
+    });
+    expect(screen.queryByRole('link', { name: 'Avisar por WhatsApp' })).not.toBeInTheDocument();
+  });
+
+  test('explica qué falta si el teléfono no sirve', () => {
+    renderDetail({
+      initial: { ...baseBooking, start_at: new Date(Date.now() + 86_400_000).toISOString() },
+    });
+    expect(screen.queryByRole('link', { name: 'Avisar por WhatsApp' })).not.toBeInTheDocument();
+    expect(screen.getByText(/agrega un teléfono válido/)).toBeInTheDocument();
+  });
 });

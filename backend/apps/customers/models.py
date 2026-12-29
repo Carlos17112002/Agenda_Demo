@@ -21,6 +21,8 @@ class Customer(TenantScopedModel):
     )
     notes = models.TextField(blank=True)
     active = models.BooleanField(default=True)
+    # Last time the team opened a "come back" message; avoids writing twice.
+    win_back_contacted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["last_name", "first_name"]

@@ -1,6 +1,6 @@
 import type { AvailabilityParams, BookingListParams, PackageOptionParams } from './agenda';
 import type { CashHistoryParams } from './cash';
-import type { CustomerListParams } from './customers';
+import type { CustomerListParams, WinBackParams } from './customers';
 import type {
   AssetListParams, BatchListParams, DocumentListParams, ProductListParams,
   SerialListParams, StockListParams,
@@ -21,6 +21,7 @@ export const queryKeys = {
   availability: (companyId: UUID, params: AvailabilityParams) =>
     list('availability', companyId, params),
   customers: (companyId: UUID, params: CustomerListParams) => list('customers', companyId, params),
+  winBack: (companyId: UUID, params: WinBackParams) => list('win-back', companyId, params),
   customerHistory: (companyId: UUID, customerId: UUID) =>
     ['customer-history', companyId, customerId] as const,
   customerMedicalRecord: (companyId: UUID, customerId: UUID) =>

@@ -31,6 +31,7 @@ class BookingSerializer(serializers.ModelSerializer):
     customer = serializers.UUIDField(source="customer_id", read_only=True)
     customer_name = serializers.SerializerMethodField()
     customer_email = serializers.EmailField(source="customer.email", read_only=True)
+    customer_phone = serializers.CharField(source="customer.phone", read_only=True)
     service = serializers.UUIDField(source="service_id", read_only=True)
     worker = serializers.UUIDField(source="worker_id", read_only=True)
     worker_name = serializers.SerializerMethodField()
@@ -56,7 +57,7 @@ class BookingSerializer(serializers.ModelSerializer):
         model = Booking
         fields = [
             "id", "company", "branch", "branch_name", "customer", "customer_name",
-            "customer_email", "service", "service_name", "worker", "worker_name",
+            "customer_email", "customer_phone", "service", "service_name", "worker", "worker_name",
             "start_at", "end_at", "duration_minutes", "price", "status", "status_display",
             "source", "source_display", "notes", "public_code", "canceled_at",
             "canceled_reason", "recurrence_series", "recurrence_index", "recurrence_count",

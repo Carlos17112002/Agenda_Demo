@@ -14,6 +14,8 @@ import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { formatDateISO, formatDateTime } from '../../lib/dates';
 import { confirmLink } from '../../lib/confirmLink';
 import { BOOKING_STATUS_LABELS, formatMoney } from '../../lib/format';
+import { bookingMessage, whatsappLink } from '../../lib/whatsapp';
+import { WhatsAppLink } from '../../components/ui/WhatsAppLink';
 import { BookingPackageSection } from './BookingPackageSection';
 
 type Props = {
@@ -108,6 +110,21 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
     company?.booking_url && booking.status === 'scheduled' && new Date(booking.start_at) > new Date()
       ? confirmLink(company.booking_url, booking.public_code)
       : '';
+  const upcoming = active && new Date(booking.start_at) > new Date();
+  const whatsappUrl = upcoming
+    ? whatsappLink(
+        booking.customer_phone ?? '',
+        bookingMessage({
+          customerName: booking.customer_name,
+          companyName: company?.display_name || company?.name || '',
+          serviceName: booking.service_name,
+          branchName: booking.branch_name,
+          startAt: booking.start_at,
+          timezone,
+          confirmUrl: attendanceLink,
+        }),
+      )
+    : null;
 
   function invalidate() {
     void queryClient.invalidateQueries({ queryKey: ['bookings', companyId] });
@@ -347,6 +364,9 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
                 Copiar enlace para confirmar
               </Button>
             ) : null}
+            {whatsappUrl ? (
+              <WhatsAppLink href={whatsappUrl}>Avisar por WhatsApp</WhatsAppLink>
+            ) : null}
             <Button
               variant="secondary"
               loading={busyAction === 'complete'}
@@ -373,6 +393,12 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
               </Button>
             ) : null}
           </div>
+
+          {upcoming && !whatsappUrl ? (
+            <p className="text-sm text-muted">
+              Para avisar por WhatsApp, agrega un teléfono válido en la ficha del cliente.
+            </p>
+          ) : null}
 
           {confirmMessage ? (
             <p role="status" className="break-all text-sm text-muted">{confirmMessage}</p>

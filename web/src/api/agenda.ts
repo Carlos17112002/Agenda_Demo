@@ -11,6 +11,8 @@ export type Booking = {
   customer: UUID;
   customer_name: string;
   customer_email: string;
+  /** Missing while an older API is still running. */
+  customer_phone?: string;
   service: UUID;
   service_name: string;
   worker: UUID;

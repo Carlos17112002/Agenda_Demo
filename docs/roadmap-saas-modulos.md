@@ -53,7 +53,15 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 - Filtro por etiqueta implementado en web y ficha móvil con búsqueda, activación/desactivación, perfil CRM e historial.
 - La API de historial aplica permisos de reservas/ventas, ámbito de sucursal de trabajador y las restricciones de funcionalidades del plan antes de incluir cada tipo de evento.
 - Verificación: suite backend `apps.customers` (14 pruebas), suite web de clientes (7 pruebas) y pruebas Flutter de modelos (16 pruebas) aprobadas.
-- Alcance que sigue pendiente respecto del prompt: notas internas, segmentos automáticos de clientes frecuentes/inactivos, historial de cancelaciones explícito y catálogo de servicios contratados desde ficha.
+- Alcance que sigue pendiente respecto del prompt: notas internas, segmento automático de clientes frecuentes, historial de cancelaciones explícito y catálogo de servicios contratados desde ficha.
+
+### CRM — clientes por recuperar y WhatsApp
+
+- Clientes → Por recuperar lista a los clientes activos cuya última cita fue hace más de 30, 60, 90 o 180 días. Deja fuera a quienes tienen una cita más reciente o futura, compraron en ese período o llevan la etiqueta «No contactar». Las citas canceladas y las ausencias no cuentan como visita; las pasadas sin cerrar sí.
+- El botón abre WhatsApp (`wa.me`) con un mensaje editable; el equipo lo envía desde su propio teléfono. AGENDA no envía nada y solo guarda la fecha en que se abrió (`customers 0004`), con auditoría.
+- Requiere `customers.read` y `bookings.read`; anotar el contacto requiere `customers.write`. No muestra citas de sucursales denegadas.
+- El detalle de una cita próxima ofrece «Avisar por WhatsApp» con servicio, fecha, sucursal y enlace para confirmar. Los teléfonos de nueve dígitos sin prefijo se consideran de Chile.
+- Pendiente: el mensaje editado no se conserva al salir de la pantalla y la app móvil no incluye estas funciones.
 
 ### Agenda — vista mensual
 
