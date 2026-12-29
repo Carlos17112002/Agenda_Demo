@@ -58,7 +58,7 @@ export function BookingPaymentsSection({ booking, timezone }: { booking: Booking
     );
   }
   if (!query.data) return null;
-  const { payments, paid, balance } = query.data;
+  const { payments, paid, balance, kept } = query.data;
   const canceled = booking.status === 'canceled';
   const hasPayments = payments.length > 0;
   // Nothing to charge: a plan covers it, or it was canceled without money in between.
@@ -71,13 +71,15 @@ export function BookingPaymentsSection({ booking, timezone }: { booking: Booking
         <div>
           <h3 className="text-sm font-semibold text-ink">Pagos</h3>
           <p className="text-sm text-ink">
-            {settled
-              ? `Pagada: ${formatMoney(paid)}`
-              : canceled
-                ? `Abonado ${formatMoney(paid)}`
-                : hasPayments
-                  ? `Abonado ${formatMoney(paid)} · Falta ${formatMoney(balance)}`
-                  : `Sin pagos · Falta ${formatMoney(balance)}`}
+            {kept
+              ? `Abono conservado: ${formatMoney(paid)}`
+              : settled
+                ? `Pagada: ${formatMoney(paid)}`
+                : canceled
+                  ? `Abonado ${formatMoney(paid)}`
+                  : hasPayments
+                    ? `Abonado ${formatMoney(paid)} · Falta ${formatMoney(balance)}`
+                    : `Sin pagos · Falta ${formatMoney(balance)}`}
           </p>
         </div>
         {canWrite && !canceled && !settled && !booking.customer_package && !adding ? (
@@ -87,10 +89,13 @@ export function BookingPaymentsSection({ booking, timezone }: { booking: Booking
         ) : null}
       </div>
 
-      {canceled && hasPayments ? (
+      {canceled && hasPayments && !kept ? (
         <p className="mt-2 text-sm text-muted">
           La reserva se canceló con dinero recibido. Si lo devuelves al cliente, quita el pago aquí.
         </p>
+      ) : null}
+      {canWrite && hasPayments && !settled && (canceled || booking.status === 'no_show') ? (
+        <KeepDeposit bookingId={booking.id} amount={formatMoney(paid)} onKept={onSaved} />
       ) : null}
 
       {hasPayments ? (
@@ -120,6 +125,43 @@ export function BookingPaymentsSection({ booking, timezone }: { booking: Booking
         />
       ) : null}
     </section>
+  );
+}
+
+function KeepDeposit({
+  bookingId,
+  amount,
+  onKept,
+}: {
+  bookingId: string;
+  amount: string;
+  onKept: (data: BookingPayments) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const keep = useMutation({
+    mutationFn: () => agendaApi.keepBookingDeposit(bookingId),
+    onSuccess: onKept,
+  });
+
+  return (
+    <div className="mt-2 text-sm">
+      {keep.isError ? (
+        <ErrorBanner message={messageOf(keep.error, 'No se pudo conservar el abono.')} />
+      ) : null}
+      {confirming ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-ink">
+            {`¿Quedarte con el abono? ${amount} contarán como venta y no quedará saldo por cobrar.`}
+          </p>
+          <Button loading={keep.isPending} onClick={() => keep.mutate()}>Sí, conservar</Button>
+          <Button variant="ghost" disabled={keep.isPending} onClick={() => setConfirming(false)}>
+            No
+          </Button>
+        </div>
+      ) : (
+        <Button variant="secondary" onClick={() => setConfirming(true)}>Conservar abono</Button>
+      )}
+    </div>
   );
 }
 

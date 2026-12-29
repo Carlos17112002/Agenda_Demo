@@ -103,6 +103,8 @@ export type BookingPayment = {
 /** What the customer paid for a booking and what is still owed. */
 export type BookingPayments = {
   sale_number: string | null;
+  /** The business kept the deposit of a booking that did not happen. */
+  kept: boolean;
   total: string;
   paid: string;
   balance: string;
@@ -200,6 +202,9 @@ export function createAgendaApi(client: ApiClient) {
 
     undoBookingPayment: (id: UUID, paymentId: UUID) =>
       client.post<BookingPayments>(`/api/v1/bookings/${id}/payments/${paymentId}/undo/`, {}),
+
+    keepBookingDeposit: (id: UUID) =>
+      client.post<BookingPayments>(`/api/v1/bookings/${id}/payments/keep/`, {}),
 
     updateNotes: (id: UUID, notes: string) =>
       client.patch<Booking>(`/api/v1/bookings/${id}/`, { notes }),
