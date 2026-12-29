@@ -14,6 +14,7 @@ import { MembersPage } from '../features/members/MembersPage';
 import { ServicesPage } from '../features/services/ServicesPage';
 import { SummaryPage } from '../features/summary/SummaryPage';
 import { CommissionsPage } from '../features/sales/CommissionsPage';
+import { CashPage } from '../features/sales/CashPage';
 import { ServiceConsentsPage } from '../features/legal/ServiceConsentsPage';
 import { SalesPage } from '../features/sales/SalesPage';
 import { TeamPage } from '../features/team/TeamPage';
@@ -186,6 +187,14 @@ export const routeObjects: RouteObject[] = [
         element: (
           <RequirePermission permission="sales.read">
             <SalesPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'caja',
+        element: (
+          <RequirePermission permission="cash.read">
+            <CashPage />
           </RequirePermission>
         ),
       },

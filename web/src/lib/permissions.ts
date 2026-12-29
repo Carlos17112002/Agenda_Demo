@@ -35,6 +35,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/resumen', label: 'Resumen', permission: 'reports.read', feature: 'reports' },
   { path: '/comisiones', label: 'Comisiones', permission: 'commissions.read' },
   { path: '/ventas', label: 'Ventas', permission: 'sales.read' },
+  { path: '/caja', label: 'Caja', permission: 'cash.read', feature: 'sales' },
   { path: '/consentimientos', label: 'Consentimientos', permission: 'customers.read' },
   { path: '/usuarios', label: 'Usuarios', permission: 'company.manage' },
   { path: '/marca', label: 'Marca', permission: 'company.manage' },

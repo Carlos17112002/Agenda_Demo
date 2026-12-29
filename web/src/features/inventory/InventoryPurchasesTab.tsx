@@ -18,7 +18,6 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { formatDateLabel } from '../../lib/dates';
 import { formatMoney, formatQuantity } from '../../lib/format';
 
-const PAGE_SIZE = 10;
 const STATUS_LABELS: Record<PurchaseStatus, string> = {
   draft: 'Borrador', ordered: 'Pedida', partially_received: 'Recibida parcialmente',
   received: 'Recibida', canceled: 'Cancelada',
@@ -235,7 +234,7 @@ export function InventoryPurchasesTab() {
         </div>
       ) : null}
 
-      <Pagination page={page} pageSize={PAGE_SIZE} count={ordersQuery.data?.count ?? 0} onPage={setPage} />
+      <Pagination page={page} count={ordersQuery.data?.count ?? 0} onPage={setPage} />
 
       <ReceiveDialog
         order={receiving}

@@ -1,4 +1,5 @@
 import type { AvailabilityParams, BookingListParams, PackageOptionParams } from './agenda';
+import type { CashHistoryParams } from './cash';
 import type { CustomerListParams } from './customers';
 import type {
   AssetListParams, BatchListParams, DocumentListParams, ProductListParams,
@@ -44,6 +45,10 @@ export const queryKeys = {
   salesSummary: (companyId: UUID, params: SummaryParams) =>
     list('sales-summary', companyId, params),
   cashSummary: (companyId: UUID, params: SummaryParams) => list('cash-summary', companyId, params),
+  cashSessions: (companyId: UUID) => ['cash-sessions', companyId] as const,
+  openCashSessions: (companyId: UUID) => ['cash-sessions', companyId, 'open'] as const,
+  cashHistory: (companyId: UUID, params: CashHistoryParams) =>
+    ['cash-sessions', companyId, 'closed', params] as const,
   branding: (companyId: UUID) => ['branding', companyId] as const,
   branches: (companyId: UUID) => ['branches', companyId] as const,
   inventoryProducts: (companyId: UUID, params: ProductListParams | AssetListParams) =>

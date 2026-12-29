@@ -32,6 +32,12 @@ export function formatMoney(value: string | number | null | undefined): string {
   return `$ ${decimal.format(Number.isFinite(numeric) ? numeric : 0)}`;
 }
 
+/** Amount typed by a person, as the API expects it; null when it is not a valid amount. */
+export function parseAmount(value: string): string | null {
+  const amount = value.trim().replace(',', '.');
+  return /^\d+(\.\d{1,2})?$/.test(amount) ? amount : null;
+}
+
 export function formatPercent(value: string | number | null | undefined): string {
   const numeric = typeof value === 'number' ? value : Number.parseFloat(value ?? '0');
   const formatted = new Intl.NumberFormat('es-CL', {

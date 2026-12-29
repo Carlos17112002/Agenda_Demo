@@ -16,7 +16,6 @@ import { Pagination } from '../../components/ui/Pagination';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { formatQuantity } from '../../lib/format';
 
-const PAGE_SIZE = 10;
 const STATUS_LABELS: Record<TransferStatus, string> = {
   draft: 'Borrador', requested: 'Solicitada', approved: 'Aprobada',
   dispatched: 'Despachada', received: 'Recibida', canceled: 'Cancelada',
@@ -143,7 +142,7 @@ export function InventoryTransfersTab() {
         </div>
       ) : null}
 
-      <Pagination page={page} pageSize={PAGE_SIZE} count={transfersQuery.data?.count ?? 0} onPage={setPage} />
+      <Pagination page={page} count={transfersQuery.data?.count ?? 0} onPage={setPage} />
 
       <TransferReceiveDialog transfer={receiving} onClose={() => setReceiving(null)}
         onDone={() => { setReceiving(null); refresh(); }} />
