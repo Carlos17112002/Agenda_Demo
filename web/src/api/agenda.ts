@@ -89,6 +89,32 @@ export type PackageOption = {
   expires_on: ISODate | null;
 };
 
+export type PaymentMethod = 'cash' | 'card' | 'transfer' | 'other';
+
+export type BookingPayment = {
+  id: UUID;
+  method: PaymentMethod;
+  method_display: string;
+  amount: string;
+  reference: string;
+  created_at: ISODateTime;
+};
+
+/** What the customer paid for a booking and what is still owed. */
+export type BookingPayments = {
+  sale_number: string | null;
+  total: string;
+  paid: string;
+  balance: string;
+  payments: BookingPayment[];
+};
+
+export type BookingPaymentInput = {
+  method: PaymentMethod;
+  amount: string;
+  reference?: string;
+};
+
 export type PackageOptionParams = {
   customer: UUID;
   service: UUID;
@@ -165,6 +191,15 @@ export function createAgendaApi(client: ApiClient) {
       client.post<Booking>(`/api/v1/bookings/${id}/package/`, {
         customer_package: customerPackage,
       }),
+
+    bookingPayments: (id: UUID) =>
+      client.get<BookingPayments>(`/api/v1/bookings/${id}/payments/`),
+
+    recordBookingPayment: (id: UUID, input: BookingPaymentInput) =>
+      client.post<BookingPayments>(`/api/v1/bookings/${id}/payments/`, input),
+
+    undoBookingPayment: (id: UUID, paymentId: UUID) =>
+      client.post<BookingPayments>(`/api/v1/bookings/${id}/payments/${paymentId}/undo/`, {}),
 
     updateNotes: (id: UUID, notes: string) =>
       client.patch<Booking>(`/api/v1/bookings/${id}/`, { notes }),

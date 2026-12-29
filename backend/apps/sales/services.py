@@ -277,6 +277,10 @@ def update_sale(*, sale, actor=None, **changes):
             raise ValidationError({"warehouse": "Selecciona una bodega para vender productos."})
 
         discount = _validate_discount(changes.get("discount", current.discount), current.subtotal)
+        if current.subtotal - discount < current.paid_total:
+            raise ValidationError({
+                "discount": "El total no puede quedar por debajo de lo que el cliente ya pagó.",
+            })
         current.customer = customer
         current.warehouse = warehouse
         current.discount = discount
@@ -348,7 +352,7 @@ def complete_sale(*, sale, payments, actor=None):
             raise SalesError("El total de la venta no puede ser negativo.")
 
         normalized_payments = _normalize_payments(
-            payments, company=current.company, branch=current.branch, total=total,
+            payments, company=current.company, branch=current.branch, total=current.balance,
         )
 
         product_lines = [line for line in lines if line.kind == SaleLine.Kind.PRODUCT]
@@ -414,6 +418,21 @@ def complete_sale(*, sale, payments, actor=None):
     return current
 
 
+def _ensure_refundable(payment, message):
+    """Cash of a closed drawer was already counted, so it cannot be taken back from it."""
+    if payment.method != PaymentRecord.Method.CASH or payment.cash_session_id is None:
+        return
+    session = CashSession.objects.select_for_update().get(pk=payment.cash_session_id)
+    if session.status == CashSession.Status.CLOSED:
+        raise InvalidCashState(message)
+
+
+def _refund(payment):
+    payment.status = PaymentRecord.Status.REFUNDED
+    payment.refunded_at = timezone.now()
+    payment.save(update_fields=["status", "refunded_at", "updated_at"])
+
+
 def cancel_sale(*, sale, actor=None, reason=""):
     with transaction.atomic():
         current = (Sale.objects.select_for_update(of=("self",))
@@ -421,17 +440,16 @@ def cancel_sale(*, sale, actor=None, reason=""):
         if current.status == Sale.Status.CANCELED:
             return current
 
+        # A draft can also hold money: the deposit of a booking.
+        payments = list(current.payments.select_related("cash_session").filter(
+            status=PaymentRecord.Status.COMPLETED,
+        ))
+        for payment in payments:
+            _ensure_refundable(
+                payment, "No se puede anular una venta con efectivo de una caja ya cerrada.",
+            )
         if current.status == Sale.Status.COMPLETED:
             revoke_customer_packages(sale=current)
-            payments = list(current.payments.select_related("cash_session"))
-            for payment in payments:
-                session = payment.cash_session
-                if (payment.method == PaymentRecord.Method.CASH and session is not None
-                        and session.status == CashSession.Status.CLOSED):
-                    raise InvalidCashState(
-                        "No se puede anular una venta con efectivo de una caja ya cerrada."
-                    )
-
             salidas = list(InventoryMovement.objects.select_for_update(of=("self",)).filter(
                 company=current.company, kind=InventoryMovement.Kind.SALE,
                 reference_type="sale", reference_id=str(current.id),
@@ -453,11 +471,8 @@ def cancel_sale(*, sale, actor=None, reason=""):
                     unit_cost=movement.unit_cost, reference_type="sale",
                     reference_id=current.id, note=f"Anulación {current.number}", actor=actor,
                 )
-            for payment in payments:
-                if payment.status == PaymentRecord.Status.COMPLETED:
-                    payment.status = PaymentRecord.Status.REFUNDED
-                    payment.refunded_at = timezone.now()
-                    payment.save(update_fields=["status", "refunded_at", "updated_at"])
+        for payment in payments:
+            _refund(payment)
 
         current.status = Sale.Status.CANCELED
         current.canceled_at = timezone.now()
@@ -671,6 +686,17 @@ def cancel_expense(*, expense, actor=None, reason=""):
     return current
 
 
+def _open_drawer(company, branch):
+    session = CashSession.objects.filter(
+        company=company, branch=branch, status=CashSession.Status.OPEN,
+    ).first()
+    if session is None:
+        raise InvalidCashState(
+            "No hay una caja abierta en la sucursal. Abre la caja o usa otro medio de pago."
+        )
+    return session
+
+
 def sell_package(*, company, branch, customer, package, method, reference="", actor=None):
     """Sell one plan to a customer: creates the sale, charges it and issues the sessions."""
     with transaction.atomic():
@@ -682,13 +708,7 @@ def sell_package(*, company, branch, customer, package, method, reference="", ac
         if sale.total > 0:
             payment = {"method": method, "amount": sale.total, "reference": reference}
             if method == PaymentRecord.Method.CASH:
-                payment["cash_session"] = CashSession.objects.filter(
-                    company=company, branch=branch, status=CashSession.Status.OPEN,
-                ).first()
-                if payment["cash_session"] is None:
-                    raise InvalidCashState(
-                        "No hay una caja abierta en la sucursal. Abre la caja o usa otro medio de pago."
-                    )
+                payment["cash_session"] = _open_drawer(company, branch)
             payments.append(payment)
         sale = complete_sale(sale=sale, payments=payments, actor=actor)
         return CustomerPackage.objects.get(sale_line__sale=sale)

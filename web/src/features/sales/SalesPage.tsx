@@ -18,6 +18,11 @@ import { formatMoney } from '../../lib/format';
 
 const LINE_KINDS = { product: 'Producto', service: 'Servicio', package: 'Plan de sesiones' };
 
+/** A draft with money in it is a booking whose deposit was paid. */
+function saleStatusLabel(sale: SaleRecord): string {
+  return sale.status === 'draft' && Number(sale.paid_total) > 0 ? 'Con abono' : sale.status_display;
+}
+
 export function SalesPage() {
   const { company } = useAuth();
   const companyId = company?.id ?? '';
@@ -87,7 +92,7 @@ export function SalesPage() {
                     <td className="px-4 py-3">{new Date(sale.completed_at ?? sale.created_at).toLocaleDateString('es-CL')}</td>
                     <td className="px-4 py-3">{sale.branch_name}</td>
                     <td className="px-4 py-3">{sale.customer_name ?? 'Venta rápida'}</td>
-                    <td className="px-4 py-3"><Badge tone={sale.status === 'completed' ? 'completed' : sale.status === 'canceled' ? 'inactive' : 'scheduled'}>{sale.status_display}</Badge></td>
+                    <td className="px-4 py-3"><Badge tone={sale.status === 'completed' ? 'completed' : sale.status === 'canceled' ? 'inactive' : 'scheduled'}>{saleStatusLabel(sale)}</Badge></td>
                     <td className="px-4 py-3 text-right">{formatMoney(sale.total)}</td>
                     <td className="px-4 py-3 text-right">{formatMoney(sale.paid_total)}</td>
                     <td className="px-4 py-3"><Button variant="ghost" onClick={() => setSelected(sale)}>Ver</Button></td>

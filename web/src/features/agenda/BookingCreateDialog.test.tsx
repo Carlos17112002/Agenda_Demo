@@ -222,6 +222,33 @@ describe('BookingCreateDialog', () => {
     expect(screen.queryByText('Sobre Ana Díaz')).not.toBeInTheDocument();
   });
 
+  test('el cliente elegido sigue visible al buscar otro nombre', async () => {
+    const person = (id: string, name: string) => ({ id, display_name: name, email: '' });
+    let searched = false;
+    server.use(
+      http.get('http://api.test/api/v1/customers/', ({ request }) => {
+        const search = new URL(request.url).searchParams.get('search');
+        if (search) searched = true;
+        const results = search
+          ? [person('customer-2', 'Beto Soto')]
+          : [person('customer-1', 'Ana Díaz'), person('customer-2', 'Beto Soto')];
+        return HttpResponse.json({ count: results.length, next: null, previous: null, results });
+      }),
+      ...baseHandlers.filter((handler) => handler.info.path !== 'http://api.test/api/v1/customers/'),
+    );
+    renderDialog();
+    await screen.findByRole('option', { name: 'Ana Díaz' });
+    await userEvent.selectOptions(screen.getByLabelText('Cliente'), 'customer-1');
+
+    await userEvent.type(screen.getByLabelText('Buscar cliente'), 'Beto');
+    await waitFor(() => expect(searched).toBe(true));
+    await screen.findByRole('option', { name: 'Beto Soto' });
+    expect(screen.getByLabelText('Cliente')).toHaveDisplayValue('Ana Díaz');
+
+    await userEvent.selectOptions(screen.getByLabelText('Cliente'), 'customer-2');
+    expect(screen.getByLabelText('Cliente')).toHaveDisplayValue('Beto Soto');
+  });
+
   test('crea una serie con todas las citas solicitadas', async () => {
     let requestBody: unknown;
     const seriesBooking = {

@@ -17,6 +17,7 @@ import { BOOKING_STATUS_LABELS, formatMoney } from '../../lib/format';
 import { bookingMessage, whatsappLink } from '../../lib/whatsapp';
 import { WhatsAppLink } from '../../components/ui/WhatsAppLink';
 import { BookingPackageSection } from './BookingPackageSection';
+import { BookingPaymentsSection } from './BookingPaymentsSection';
 import { CustomerNotes } from './CustomerNotes';
 
 type Props = {
@@ -303,6 +304,8 @@ export function BookingDetailDialog({ booking, timezone, canWrite, onClose, onCh
         canWrite={canWrite}
         onChanged={onChanged}
       />
+
+      <BookingPaymentsSection key={`payments-${booking.id}`} booking={booking} timezone={timezone} />
 
       {booking.status === 'completed' ? (
         <section className="mt-4 rounded-lg border border-line bg-surface p-3">

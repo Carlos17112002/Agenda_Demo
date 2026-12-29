@@ -1,16 +1,27 @@
 from datetime import datetime, time, timedelta
 from datetime import timezone as dt_timezone
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from rest_framework import status
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 
 from apps.identity.models import Membership
+from apps.sales.booking_payments import (
+    booking_payment_summary,
+    record_booking_payment,
+    undo_booking_payment,
+)
 from apps.sales.models import CustomerPackage
-from apps.sales.serializers import PackageOptionSerializer
+from apps.sales.serializers import (
+    BookingPaymentInputSerializer,
+    PackageOptionSerializer,
+    PaymentSerializer,
+    ReasonSerializer,
+)
 from apps.tenancy.api import TenantModelViewSet
 from apps.tenancy.models import Branch
 
@@ -65,6 +76,8 @@ class BookingViewSet(TenantModelViewSet):
         "recurring": "bookings.write", "cancel_series": "bookings.write",
         "survey": "bookings.read",
         "package_options": "bookings.read", "package": "bookings.write",
+        # Money follows the sales permissions, not the ones of the agenda.
+        "payments": "sales.read", "record_payment": "sales.write", "undo_payment": "sales.write",
     }
     search_fields = ["customer__first_name", "customer__last_name", "customer__email",
                      "service_name", "public_code"]
@@ -239,6 +252,42 @@ class BookingViewSet(TenantModelViewSet):
             customer_package=serializer.validated_data["customer_package"],
         )
         return Response(BookingSerializer(booking).data)
+
+    def _payments_response(self, booking, code=status.HTTP_200_OK):
+        summary = booking_payment_summary(booking)
+        return Response({
+            "sale_number": summary["sale_number"],
+            **{key: f"{summary[key]:.2f}" for key in ("total", "paid", "balance")},
+            "payments": PaymentSerializer(summary["payments"], many=True).data,
+        }, status=code)
+
+    @action(detail=True, methods=["get"])
+    def payments(self, request, pk=None):
+        return self._payments_response(self.get_object())
+
+    @payments.mapping.post
+    def record_payment(self, request, pk=None):
+        booking = self.get_object()
+        serializer = BookingPaymentInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        record_booking_payment(booking=booking, actor=request.user, **serializer.validated_data)
+        return self._payments_response(booking, status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"],
+            url_path=r"payments/(?P<payment_id>[0-9a-f-]{36})/undo")
+    def undo_payment(self, request, pk=None, payment_id=None):
+        booking = self.get_object()
+        serializer = ReasonSerializer(data=request.data or {})
+        serializer.is_valid(raise_exception=True)
+        try:
+            payment_id = UUID(payment_id)
+        except ValueError as error:
+            raise NotFound("El pago no existe o ya se quitó.") from error
+        undo_booking_payment(
+            booking=booking, payment_id=payment_id, actor=request.user,
+            reason=serializer.validated_data.get("reason", ""),
+        )
+        return self._payments_response(booking)
 
     def _transition(self, request, action_name):
         booking = self.get_object()

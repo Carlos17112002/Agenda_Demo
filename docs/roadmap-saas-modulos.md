@@ -121,6 +121,15 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 - La web crea planes desde Servicios, los vende y consulta desde Clientes («Planes») y los propone al agendar. Migraciones: `catalog 0003`, `sales 0006` y `bookings 0005`.
 - Pendiente: la app móvil y el portal público no eligen planes (el equipo puede asociarlos después desde la web).
 
+### Abonos y pagos de reservas
+
+- El detalle de una reserva muestra lo pagado y lo que falta, y permite registrar un abono o el resto con efectivo, tarjeta, transferencia u otro medio (`/api/v1/bookings/{id}/payments/`). Ver exige `sales.read`; registrar y quitar, `sales.write`.
+- Cada reserva tiene una sola venta activa (`Sale.booking`, migración `sales 0007`). Es un borrador («Con abono» en Ventas) mientras falte dinero y se completa con el último pago. Los informes de ventas la cuentan recién entonces; la caja suma cada pago en efectivo el día en que se recibe.
+- Se cobra el precio acordado al reservar. No se puede pagar de más, ni mezclar pagos con un plan de sesiones.
+- «Quitar» devuelve un pago; si era el último, anula la venta. No se puede quitar efectivo de una caja ya cerrada.
+- Al cancelar una reserva el abono se conserva hasta que el equipo lo quite.
+- Pendiente: pago en línea, contar como ingreso un abono que el negocio se queda, devolver efectivo de una caja cerrada y mostrar los pagos en la app móvil.
+
 ### Caja en la web
 
 - La sección Caja abre y cierra la caja de cada sucursal con `/api/v1/cash-sessions/`: muestra monto inicial, ventas y gastos en efectivo, el esperado y la diferencia con lo contado, más el historial de cajas cerradas. Ver exige `cash.read`; abrir y cerrar, `cash.manage`.

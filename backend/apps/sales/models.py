@@ -110,6 +110,11 @@ class Sale(TenantScopedModel):
         "customers.Customer", null=True, blank=True,
         on_delete=models.PROTECT, related_name="sales",
     )
+    # Set when the sale charges a booking: it stays as a draft while only a deposit is paid.
+    booking = models.ForeignKey(
+        "bookings.Booking", null=True, blank=True,
+        on_delete=models.PROTECT, related_name="sales",
+    )
     warehouse = models.ForeignKey(
         "inventory.Warehouse", null=True, blank=True,
         on_delete=models.PROTECT, related_name="sales",
@@ -135,6 +140,11 @@ class Sale(TenantScopedModel):
         constraints = [
             models.UniqueConstraint(fields=["company", "number"], name="unique_sale_number_per_company"),
             models.CheckConstraint(condition=Q(discount__gte=0), name="sale_discount_not_negative"),
+            models.UniqueConstraint(
+                fields=["booking"],
+                condition=Q(booking__isnull=False) & ~Q(status="canceled"),
+                name="unique_active_sale_per_booking",
+            ),
         ]
 
     def __str__(self):
