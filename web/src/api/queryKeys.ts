@@ -25,6 +25,7 @@ export const queryKeys = {
   customerMedicalRecord: (companyId: UUID, customerId: UUID) =>
     ['customer-medical-record', companyId, customerId] as const,
   services: (companyId: UUID, params: ServiceListParams) => list('services', companyId, params),
+  resources: (companyId: UUID) => ['resources', companyId] as const,
   workers: (companyId: UUID, params: object) => list('workers', companyId, params),
   workingHours: (companyId: UUID, workerId: UUID) =>
     ['working-hours', companyId, workerId] as const,

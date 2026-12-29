@@ -470,6 +470,7 @@ button:focus-visible {
 .detail-list dd { margin: 0; text-align: right; font-size: 14px; font-weight: 600; }
 
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.actions[hidden] { display: none; }
 .actions button { flex: 1 1 180px; }
 
 .reschedule {

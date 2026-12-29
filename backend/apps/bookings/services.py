@@ -17,6 +17,9 @@ from apps.workforce.models import WorkerProfile
 from .availability import (
     active_overlaps,
     branch_timezone,
+    required_resources,
+    resource_is_full,
+    resource_usage,
     validate_search_date,
     validate_target,
     worker_slots,
@@ -60,6 +63,23 @@ def _require_future_start(branch, start_at):
     validate_search_date(branch, _local_day(branch, start_at))
 
 
+def _reserve_resources(service, branch, block_start, block_end, *, by_staff, exclude_pk=None):
+    """Lock the resources of a booking and reject the block when one has no free unit.
+
+    Must run inside the booking transaction, after the worker lock.
+    """
+    for resource in required_resources(service, branch).select_for_update(of=("self",)):
+        usage = resource_usage(resource, block_start, block_end, exclude_pk)
+        if resource_is_full(resource.quantity, usage, block_start, block_end):
+            if by_staff:
+                raise BookingConflict(f"El recurso «{resource.name}» no está disponible en ese horario.")
+            raise BookingConflict()
+
+
+def public_confirm_allowed(booking):
+    return booking.status == Booking.Status.SCHEDULED and booking.start_at > timezone.now()
+
+
 def public_reschedule_allowed(booking):
     if booking.status not in Booking.ACTIVE_STATUSES:
         return False
@@ -84,6 +104,8 @@ def create_booking(*, company, branch, service, worker, customer, start_at,
     with transaction.atomic():
         # Serializes bookings per worker; PostgreSQL enforces the lock, SQLite is single-writer.
         worker = WorkerProfile.objects.select_for_update().get(pk=worker.pk)
+        _reserve_resources(service, branch, block_start, block_end,
+                           by_staff=source == Booking.Source.STAFF)
         if not _matches_slot(company, branch, service, worker, start_at):
             raise BookingConflict()
         if active_overlaps(company, worker, block_start, block_end):
@@ -197,13 +219,15 @@ def reschedule_booking(*, booking, start_at, worker=None, actor=None, reason="")
         if current.start_at == start_at and current.worker_id == worker.id:
             return current
         worker = WorkerProfile.objects.select_for_update().get(pk=worker.pk)
+        end_at = start_at + timedelta(minutes=current.duration_minutes)
+        block_start = start_at - timedelta(minutes=current.buffer_before_minutes)
+        block_end = end_at + timedelta(minutes=current.buffer_after_minutes)
+        _reserve_resources(current.service, current.branch, block_start, block_end,
+                           by_staff=actor is not None, exclude_pk=current.pk)
         if not _matches_slot(current.company, current.branch, current.service, worker,
                              start_at, exclude_pk=current.pk):
             raise BookingConflict()
 
-        end_at = start_at + timedelta(minutes=current.duration_minutes)
-        block_start = start_at - timedelta(minutes=current.buffer_before_minutes)
-        block_end = end_at + timedelta(minutes=current.buffer_after_minutes)
         if active_overlaps(current.company, worker, block_start, block_end, exclude_pk=current.pk):
             raise BookingConflict()
 

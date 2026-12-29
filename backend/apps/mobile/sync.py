@@ -39,7 +39,7 @@ SYNC_REGISTRY = {
     ),
     "services": SyncResource(
         Service, ServiceSerializer, ("catalog.read",), feature="catalog",
-        prefetch_related=("branches",),
+        prefetch_related=("branches", "resources"),
     ),
     "workers": SyncResource(
         WorkerProfile, WorkerProfileSerializer, ("workforce.read",),

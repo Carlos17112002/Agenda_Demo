@@ -10,7 +10,7 @@ from .availability import (
     service_available_at_branch, validate_search_date, worker_available_at_branch,
 )
 from .models import Booking
-from .services import public_reschedule_allowed
+from .services import public_confirm_allowed, public_reschedule_allowed
 
 
 def _tenant(request):
@@ -188,6 +188,7 @@ class PublicBookingSerializer(serializers.ModelSerializer):
     worker_name = serializers.SerializerMethodField()
     customer_first_name = serializers.CharField(source="customer.first_name", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
+    can_confirm = serializers.SerializerMethodField()
     can_reschedule = serializers.SerializerMethodField()
     recurrence_count = serializers.IntegerField(
         source="recurrence_series.occurrence_count", read_only=True, allow_null=True,
@@ -201,13 +202,16 @@ class PublicBookingSerializer(serializers.ModelSerializer):
         fields = [
             "public_code", "status", "status_display", "service_name", "worker_name",
             "branch", "branch_name", "branch_timezone", "service", "worker", "start_at",
-            "end_at", "duration_minutes", "price", "customer_first_name", "can_reschedule",
+            "end_at", "duration_minutes", "price", "customer_first_name", "can_confirm", "can_reschedule",
             "recurrence_count", "recurrence_interval_weeks", "created_at",
         ]
         read_only_fields = fields
 
     def get_worker_name(self, obj):
         return str(obj.worker)
+
+    def get_can_confirm(self, obj):
+        return public_confirm_allowed(obj)
 
     def get_can_reschedule(self, obj):
         return public_reschedule_allowed(obj)

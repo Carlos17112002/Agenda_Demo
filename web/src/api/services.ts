@@ -11,6 +11,7 @@ export type Service = {
   buffer_before_minutes: number;
   buffer_after_minutes: number;
   branches: UUID[];
+  resources: UUID[];
   active: boolean;
   created_at: ISODateTime;
   updated_at: ISODateTime;
@@ -24,6 +25,7 @@ export type ServiceInput = {
   buffer_before_minutes: number;
   buffer_after_minutes: number;
   branches: UUID[];
+  resources: UUID[];
   active: boolean;
 };
 

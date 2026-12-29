@@ -1,12 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import type { Resolver } from 'react-hook-form';
 import { z } from 'zod';
 
 import { ApiError } from '../../api/client';
+import { queryKeys } from '../../api/queryKeys';
 import type { Service, ServiceInput } from '../../api/services';
-import { servicesApi } from '../../api/runtime';
+import { resourcesApi, servicesApi } from '../../api/runtime';
 import { useAuth } from '../../auth/AuthProvider';
 import { Button } from '../../components/ui/Button';
 import { Dialog } from '../../components/ui/Dialog';
@@ -36,6 +37,7 @@ const serviceSchema = z.object({
     .min(0, 'El buffer no puede ser negativo.')
     .max(120, 'El buffer máximo es 120 minutos.'),
   branches: z.array(z.string()),
+  resources: z.array(z.string()),
   active: z.boolean(),
 });
 
@@ -49,6 +51,7 @@ const FIELD_NAMES = [
   'buffer_before_minutes',
   'buffer_after_minutes',
   'branches',
+  'resources',
 ] as const;
 
 function valuesFrom(service: Service | null): ServiceFormValues {
@@ -60,6 +63,7 @@ function valuesFrom(service: Service | null): ServiceFormValues {
     buffer_before_minutes: service?.buffer_before_minutes ?? 0,
     buffer_after_minutes: service?.buffer_after_minutes ?? 0,
     branches: service?.branches ?? [],
+    resources: service?.resources ?? [],
     active: service?.active ?? true,
   };
 }
@@ -75,7 +79,7 @@ export function ServiceFormDialog({
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }) {
-  const { bootstrap } = useAuth();
+  const { bootstrap, company } = useAuth();
   const branches = (bootstrap?.branches ?? []).filter((branch) => branch.active);
   const {
     register,
@@ -89,6 +93,18 @@ export function ServiceFormDialog({
     defaultValues: valuesFrom(service),
   });
   const selectedBranches = watch('branches');
+  const selectedResources = watch('resources');
+  const resourcesQuery = useQuery({
+    queryKey: queryKeys.resources(company?.id ?? ''),
+    queryFn: () => resourcesApi.listAll(),
+    enabled: open && Boolean(company),
+  });
+  const resourceOptions = (resourcesQuery.data ?? []).filter(
+    (resource) =>
+      selectedResources.includes(resource.id) ||
+      (resource.active &&
+        (selectedBranches.length === 0 || selectedBranches.includes(resource.branch))),
+  );
 
   const mutation = useMutation({
     mutationFn: (values: ServiceInput) =>
@@ -112,6 +128,13 @@ export function ServiceFormDialog({
       ? [...selectedBranches, branchId]
       : selectedBranches.filter((id) => id !== branchId);
     setValue('branches', next, { shouldValidate: true });
+  }
+
+  function toggleResource(resourceId: string, checked: boolean) {
+    const next = checked
+      ? [...selectedResources, resourceId]
+      : selectedResources.filter((id) => id !== resourceId);
+    setValue('resources', next, { shouldValidate: true });
   }
 
   const onSubmit = handleSubmit((values) => {
@@ -218,6 +241,42 @@ export function ServiceFormDialog({
           {errors.branches?.message ? (
             <p role="alert" className="mt-1 text-xs text-danger">
               {errors.branches.message}
+            </p>
+          ) : null}
+        </fieldset>
+
+        <fieldset>
+          <legend className="mb-1 block text-sm font-medium text-ink">Recursos que ocupa</legend>
+          <p className="mb-2 text-xs text-muted">
+            Cada cita ocupa una unidad de los recursos marcados en su propia sucursal.
+          </p>
+          {resourcesQuery.isError ? (
+            <p className="text-xs text-danger">
+              No se pudieron cargar los recursos; los ya asignados se conservan.
+            </p>
+          ) : null}
+          {resourcesQuery.isSuccess && resourceOptions.length === 0 ? (
+            <p className="text-xs text-muted">
+              No hay recursos disponibles. Créalos con el botón «Recursos» de esta sección.
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-3">
+            {resourceOptions.map((resource) => (
+              <label key={resource.id} className="flex items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-brand"
+                  checked={selectedResources.includes(resource.id)}
+                  onChange={(event) => toggleResource(resource.id, event.target.checked)}
+                />
+                {resource.name} · {resource.branch_name}
+                {resource.active ? '' : ' (inactivo)'}
+              </label>
+            ))}
+          </div>
+          {errors.resources?.message ? (
+            <p role="alert" className="mt-1 text-xs text-danger">
+              {errors.resources.message}
             </p>
           ) : null}
         </fieldset>

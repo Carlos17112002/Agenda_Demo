@@ -6,6 +6,27 @@ from django.db import models
 from apps.tenancy.models import Branch, TenantScopedModel
 
 
+class Resource(TenantScopedModel):
+    """Shared equipment or room of a branch; ``quantity`` units can be used at once."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name="resources")
+    name = models.CharField(max_length=120)
+    # Zero means temporarily out of service: services that need it offer no slots.
+    quantity = models.PositiveSmallIntegerField(default=1, validators=[MaxValueValidator(100)])
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+        indexes = [models.Index(fields=["company", "active"])]
+        constraints = [
+            models.UniqueConstraint(fields=["branch", "name"], name="unique_resource_name_per_branch"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class Service(TenantScopedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=160)
@@ -17,6 +38,8 @@ class Service(TenantScopedModel):
     buffer_after_minutes = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(120)])
     # Empty branch list means the service is available at every branch.
     branches = models.ManyToManyField(Branch, blank=True, related_name="services")
+    # Each booking takes one unit of every active resource listed for its own branch.
+    resources = models.ManyToManyField(Resource, blank=True, related_name="services")
     active = models.BooleanField(default=True)
 
     class Meta:

@@ -1,6 +1,7 @@
 import type { Booking } from '../../api/agenda';
 import type { Worker, WorkingHours } from '../../api/team';
 import { formatDateISO, formatDateLabel, formatMonthLabel, formatTime, monthGridDays, monthRange } from '../../lib/dates';
+import { PendingMark } from './PendingMark';
 import {
   CALENDAR_HOUR_HEIGHT,
   bookingBlockStyle,
@@ -87,6 +88,7 @@ export function AgendaCalendar({
                         className="block w-full truncate rounded px-1.5 py-1 text-left text-xs text-ink transition hover:bg-brand-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
                         style={{ borderLeft: `3px solid ${worker ? workerColor(worker) : 'var(--brand-primary)'}`, background: 'var(--surface)' }}
                       >
+                        <PendingMark booking={booking} compact />
                         <span className="font-semibold">{formatTime(booking.start_at, timezone)}</span>{' '}
                         {booking.customer_name}
                       </button>
@@ -192,6 +194,7 @@ export function AgendaCalendar({
                   }}
                 >
                   <span className="block truncate font-semibold text-ink">
+                    <PendingMark booking={booking} compact />
                     {formatTime(booking.start_at, timezone)} {booking.customer_name}
                   </span>
                   <span className="block truncate text-muted">{booking.service_name}</span>
@@ -307,6 +310,7 @@ export function AgendaCalendar({
                 >
                   <span className="block font-semibold text-ink">
                     {formatTime(booking.start_at, timezone)} {booking.customer_name}
+                    <PendingMark booking={booking} />
                   </span>
                   <span className="block truncate text-muted">{booking.service_name}</span>
                   <span className="sr-only">Ver reserva</span>

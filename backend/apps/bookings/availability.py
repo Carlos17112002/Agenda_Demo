@@ -71,6 +71,32 @@ def active_overlaps(company, worker, block_start, block_end, exclude_pk=None):
     return queryset.exists()
 
 
+def required_resources(service, branch):
+    """Active resources of ``branch`` that every booking of ``service`` uses."""
+    return service.resources.filter(branch=branch, active=True).order_by("pk")
+
+
+def resource_usage(resource, range_start, range_end, exclude_pk=None):
+    """Busy blocks of the active bookings that use ``resource`` within a range."""
+    queryset = Booking.objects.filter(
+        company_id=resource.company_id, branch_id=resource.branch_id,
+        service__resources=resource, status__in=Booking.ACTIVE_STATUSES,
+        block_start__lt=range_end, block_end__gt=range_start,
+    )
+    if exclude_pk:
+        queryset = queryset.exclude(pk=exclude_pk)
+    return list(queryset.values_list("block_start", "block_end"))
+
+
+def resource_is_full(quantity, usage, block_start, block_end):
+    """Whether no unit is free at some instant of the requested block."""
+    # Simultaneous use can only rise at the start of the block or of another booking.
+    instants = [block_start] + [start for start, _ in usage if block_start < start < block_end]
+    return any(
+        sum(start <= instant < end for start, end in usage) >= quantity for instant in instants
+    )
+
+
 def worker_slots(*, company, branch, service, worker, day, exclude_pk=None):
     """Return free service slots for one worker on a local calendar day."""
     if not service_available_at_branch(service, branch) or not worker_available_at_branch(worker, branch):
@@ -105,6 +131,11 @@ def worker_slots(*, company, branch, service, worker, day, exclude_pk=None):
         ).only("start_time", "end_time")
     ]
 
+    resources = [
+        (resource.quantity, resource_usage(resource, day_start, day_end, exclude_pk))
+        for resource in required_resources(service, branch)
+    ]
+
     duration = timedelta(minutes=service.duration_minutes)
     before = timedelta(minutes=service.buffer_before_minutes)
     after = timedelta(minutes=service.buffer_after_minutes)
@@ -132,7 +163,11 @@ def worker_slots(*, company, branch, service, worker, day, exclude_pk=None):
                 )
                 paused = any(block_start < end_break and block_end > start_break
                              for start_break, end_break in break_windows)
-                if not busy and not absent and not parked and not branch_closed and not paused:
+                resources_full = any(
+                    resource_is_full(quantity, usage, block_start, block_end)
+                    for quantity, usage in resources
+                )
+                if not (busy or absent or parked or branch_closed or paused or resources_full):
                     slots[cursor.astimezone(dt_timezone.utc)] = {"start_at": cursor, "end_at": end}
             cursor += step
 

@@ -46,6 +46,9 @@
   const serviceConsentsList = $('service-consents-list');
   const serviceConsentsError = $('service-consents-error');
   const downloadReceipt = $('download-receipt');
+  const attendancePanel = $('attendance-panel');
+  const confirmAttendance = $('confirm-attendance');
+  const attendanceMessage = $('attendance-message');
   const cancelError = $('cancel-error');
   const cancelButton = $('cancel-booking');
   const newBookingButton = $('new-booking');
@@ -65,6 +68,7 @@
     detail: root.dataset.detailBase,
     consents: root.dataset.consentsBase,
     receipt: root.dataset.receiptBase,
+    confirm: root.dataset.confirmBase,
     cancel: root.dataset.cancelBase,
     reschedule: root.dataset.rescheduleBase,
   };
@@ -339,7 +343,7 @@
     confirmationDetail.append(row);
   }
 
-  function showConfirmation(booking) {
+  function showConfirmation(booking, justCreated = false) {
     state.booking = booking;
     bookingView.hidden = true;
     confirmationView.hidden = false;
@@ -391,6 +395,9 @@
     appendDetail('Duración', booking.duration_minutes ? `${booking.duration_minutes} min` : '');
     appendDetail('Valor', formatMoney(booking.price));
     loadServiceConsents(booking);
+    attendancePanel.hidden = justCreated || !booking.can_confirm;
+    attendanceMessage.classList.remove('is-success');
+    showError(attendanceMessage, '');
     cancelButton.hidden = !['scheduled', 'confirmed'].includes(booking.status);
     rescheduleButton.hidden = !booking.can_reschedule;
     hideReschedulePanel();
@@ -562,7 +569,31 @@
     }
   }
 
-  async function loadReservation(code, openReschedule = false) {
+  confirmAttendance.addEventListener('click', async () => {
+    const booking = state.booking;
+    if (!booking || !booking.public_code) return;
+    showError(attendanceMessage, '');
+    confirmAttendance.disabled = true;
+    confirmAttendance.textContent = 'Confirmando…';
+    try {
+      const response = await fetch(
+        endpoints.confirm.replace('CODE', encodeURIComponent(booking.public_code)),
+        { method: 'POST', headers: { Accept: 'application/json' } },
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(firstError(data, 'No pudimos confirmar tu asistencia.'));
+      showConfirmation(data);
+      showError(attendanceMessage, '¡Gracias! Tu asistencia quedó confirmada.');
+      attendanceMessage.classList.add('is-success');
+    } catch (error) {
+      showError(attendanceMessage, error.message);
+    } finally {
+      confirmAttendance.disabled = false;
+      confirmAttendance.textContent = 'Confirmar asistencia';
+    }
+  });
+
+  async function loadReservation(code, { openReschedule = false, focusConfirm = false } = {}) {
     try {
       const response = await fetch(
         endpoints.detail.replace('CODE', encodeURIComponent(code)),
@@ -572,6 +603,14 @@
       if (!response.ok) throw new Error(firstError(data, 'No encontramos esa reserva.'));
       showConfirmation(data);
       if (openReschedule && data.can_reschedule) openReschedulePanel();
+      if (focusConfirm) {
+        if (data.can_confirm) {
+          confirmAttendance.focus();
+        } else if (data.status === 'confirmed') {
+          showError(attendanceMessage, 'Tu asistencia ya está confirmada.');
+          attendanceMessage.classList.add('is-success');
+        }
+      }
     } catch (error) {
       bookingView.hidden = false;
       confirmationView.hidden = true;
@@ -667,7 +706,7 @@
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(firstError(body, 'No pudimos confirmar la reserva.'));
-      showConfirmation(body);
+      showConfirmation(body, true);
     } catch (error) {
       showError(formError, error.message);
     } finally {
@@ -776,7 +815,10 @@
   const initialCode = String(root.dataset.initialCode || '').trim();
   if (initialCode) {
     bookingCodeInput.value = initialCode;
-    const wantsReschedule = new URLSearchParams(window.location.search).get('reagendar') === '1';
-    loadReservation(initialCode, wantsReschedule);
+    const query = new URLSearchParams(window.location.search);
+    loadReservation(initialCode, {
+      openReschedule: query.get('reagendar') === '1',
+      focusConfirm: query.get('confirmar') === '1',
+    });
   }
 })();

@@ -79,6 +79,17 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 - Las series no se ofrecen desde el portal público; el alcance solicitado las integra a la gestión empresarial autenticada.
 - Verificación: 55 pruebas backend de Workforce y Agenda, 31 pruebas web de Agenda, build y lint correctos; migraciones sincronizadas.
 
+### Agenda — confirmación por enlace
+
+- Los correos de reserva y recordatorio incluyen un enlace a la página de la reserva con el botón «Confirmar asistencia». Abrir el enlace no confirma por sí solo, porque los filtros de correo visitan los enlaces.
+- La agenda web marca las citas «Sin confirmar», permite filtrarlas y copiar el enlace para enviarlo por otro medio.
+- Pendiente: envío por WhatsApp (servicio externo con costo).
+
+### Agenda — recursos compartidos
+
+- `/api/v1/resources/` administra cabinas y equipos por sucursal con cantidad; los servicios declaran los que ocupan. Disponibilidad, alta, series, reprogramación, portal público y operaciones móviles respetan la capacidad. La migración `catalog 0002` crea el modelo; sin recursos asignados la agenda funciona igual que antes.
+- La web administra recursos desde Servicios. La app móvil respeta los cupos, pero todavía no permite editar recursos.
+
 ### Inventario — recetas de servicios y consumo automático
 
 - Cada servicio admite insumos por sucursal, bodega, producto y variante, con cantidades decimales y administración web en la ficha de Servicios. La API exige permisos `inventory.read`/`inventory.write`, valida tenant y compatibilidad de sucursal/bodega, e impide configurar productos inactivos, objetos o productos con series individuales.
