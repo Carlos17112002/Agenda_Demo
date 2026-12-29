@@ -22,6 +22,8 @@ export const queryKeys = {
     list('availability', companyId, params),
   customers: (companyId: UUID, params: CustomerListParams) => list('customers', companyId, params),
   winBack: (companyId: UUID, params: WinBackParams) => list('win-back', companyId, params),
+  customer: (companyId: UUID, customerId: UUID) =>
+    ['customers', companyId, 'detail', customerId] as const,
   customerHistory: (companyId: UUID, customerId: UUID) =>
     ['customer-history', companyId, customerId] as const,
   customerMedicalRecord: (companyId: UUID, customerId: UUID) =>

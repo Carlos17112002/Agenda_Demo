@@ -157,7 +157,7 @@ describe('BookingDetailDialog', () => {
     );
     renderDetail();
 
-    await userEvent.type(screen.getByLabelText('Notas'), 'Llegó antes');
+    await userEvent.type(screen.getByLabelText('Notas de la reserva'), 'Llegó antes');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar notas' }));
 
     await waitFor(() => expect(body).toEqual({ notes: 'Llegó antes' }));
