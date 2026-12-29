@@ -90,7 +90,7 @@ describe('AppLayout', () => {
     expect(screen.getByRole('dialog', { name: 'Descarga la app de AGENDA' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Android Descargar APK/ })).toHaveAttribute(
       'href',
-      'https://github.com/Carlos17112002/Agenda_Demo/releases/latest/download/agenda-1.0.0.apk',
+      'https://github.com/Carlos17112002/Agenda_Demo/releases/latest/download/agenda.apk',
     );
     expect(screen.getByText('Próximamente en App Store')).toBeInTheDocument();
   });
