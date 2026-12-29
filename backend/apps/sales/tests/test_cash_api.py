@@ -95,6 +95,23 @@ class CashAndExpenseApiTests(SalesScenarioMixin, TestCase):
         self.assertEqual(canceled.status_code, 200, canceled.data)
         self.assertEqual(canceled.data["status"], "canceled")
 
+    def test_expenses_can_leave_out_one_method(self):
+        for category, method in (("Arriendo", "transfer"), ("Insumos", "card")):
+            Expense.objects.create(
+                company=self.company, branch=self.branch, category=category,
+                amount="1000", method=method,
+            )
+        Expense.objects.create(
+            company=self.company, branch=self.branch, category="Aseo", amount="500", method="cash",
+        )
+
+        def categories(**params):
+            response = self.client.get("/api/v1/expenses/", params)
+            return sorted(item["category"] for item in response.data["results"])
+
+        self.assertEqual(categories(exclude_method="cash"), ["Arriendo", "Insumos"])
+        self.assertEqual(categories(exclude_method="nada"), ["Arriendo", "Aseo", "Insumos"])
+
     def test_closed_cash_session_rejects_payments_and_expenses(self):
         cash = self.open_cash(opening="5000").data
         self.client.post(f"/api/v1/cash-sessions/{cash['id']}/close/",

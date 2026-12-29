@@ -1,8 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import type { CashSession } from '../../api/cash';
-import { ApiError } from '../../api/client';
+import type { CashSession, Expense } from '../../api/cash';
 import { queryKeys } from '../../api/queryKeys';
 import { cashApi } from '../../api/runtime';
 import type { UUID } from '../../api/types';
@@ -13,47 +12,86 @@ import { Dialog } from '../../components/ui/Dialog';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { Field, Input } from '../../components/ui/Field';
 import { Skeleton } from '../../components/ui/Skeleton';
-import { formatMoney, parseAmount } from '../../lib/format';
+import { formatMoney } from '../../lib/format';
+import {
+  EMPTY_EXPENSE, expenseErrorMessage, readExpense, useRefreshExpenses,
+  type ExpenseForm, type ExpenseFormErrors,
+} from './expenseForm';
 
 const CATEGORIES = ['Insumos', 'Aseo', 'Transporte', 'Alimentación', 'Mantención', 'Otros'];
-const EMPTY = { category: '', amount: '', description: '', reference: '' };
 
-type When = (value: string, branch: UUID) => string;
+export type When = (value: string, branch: UUID) => string;
 
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.message : fallback;
-}
-
-function useRefreshExpenses() {
-  const { company } = useAuth();
-  const queryClient = useQueryClient();
-  const companyId = company?.id ?? '';
-  return () => {
-    // Expenses hang from this key, so their lists and the expected cash refresh together.
-    void queryClient.invalidateQueries({ queryKey: queryKeys.cashSessions(companyId) });
-    void queryClient.invalidateQueries({ queryKey: ['cash-summary', companyId] });
-  };
-}
-
-/** Expenses paid with the cash of one drawer; only an open drawer allows changes. */
-export function CashExpenseList({
-  session,
-  when,
-  onCancel,
+/** What was bought, for how much and with which document. */
+export function ExpenseFields({
+  form,
+  errors,
+  onChange,
 }: {
-  session: CashSession;
-  when: When;
-  onCancel?: () => void;
+  form: ExpenseForm;
+  errors: ExpenseFormErrors;
+  onChange: (form: ExpenseForm) => void;
 }) {
-  const { company, can } = useAuth();
+  return (
+    <>
+      <Field label="Categoría" htmlFor="expense-category" error={errors.category}>
+        <Input
+          id="expense-category"
+          list="expense-categories"
+          maxLength={120}
+          value={form.category}
+          onChange={(event) => onChange({ ...form, category: event.target.value })}
+        />
+        <datalist id="expense-categories">
+          {CATEGORIES.map((category) => <option key={category} value={category} />)}
+        </datalist>
+      </Field>
+      <Field label="Monto" htmlFor="expense-amount" error={errors.amount}>
+        <Input
+          id="expense-amount"
+          inputMode="decimal"
+          value={form.amount}
+          onChange={(event) => onChange({ ...form, amount: event.target.value })}
+        />
+      </Field>
+      <Field label="Descripción (opcional)" htmlFor="expense-description">
+        <Input
+          id="expense-description"
+          maxLength={2000}
+          value={form.description}
+          onChange={(event) => onChange({ ...form, description: event.target.value })}
+        />
+      </Field>
+      <Field label="Boleta o factura (opcional)" htmlFor="expense-reference">
+        <Input
+          id="expense-reference"
+          maxLength={120}
+          value={form.reference}
+          onChange={(event) => onChange({ ...form, reference: event.target.value })}
+        />
+      </Field>
+    </>
+  );
+}
+
+/** Rows with their cancel confirmation, shared by every kind of expense. */
+export function ExpenseItems({
+  expenses,
+  when,
+  canCancel,
+  cancelNote,
+  onCancel,
+  showOrigin = false,
+}: {
+  expenses: Expense[];
+  when: When;
+  canCancel: boolean;
+  cancelNote: (amount: string) => string;
+  onCancel?: () => void;
+  showOrigin?: boolean;
+}) {
   const refresh = useRefreshExpenses();
-  const canCancel = can('expenses.write') && session.status === 'open';
   const [canceling, setCanceling] = useState<UUID | null>(null);
-  const query = useQuery({
-    queryKey: queryKeys.cashExpenses(company?.id ?? '', session.id),
-    queryFn: () => cashApi.listExpenses(session.id),
-    enabled: Boolean(company),
-  });
   const cancel = useMutation({
     mutationFn: cashApi.cancelExpense,
     onSettled: () => {
@@ -61,23 +99,11 @@ export function CashExpenseList({
       refresh();
     },
   });
-  const expenses = query.data ?? [];
 
   return (
-    <div className="mt-4">
-      <h3 className="text-sm font-semibold text-ink">Gastos de esta caja</h3>
-      {query.isError ? (
-        <ErrorBanner
-          message="No se pudieron cargar los gastos."
-          onRetry={() => void query.refetch()}
-        />
-      ) : null}
+    <>
       {cancel.isError ? (
-        <ErrorBanner message={messageOf(cancel.error, 'No se pudo anular el gasto.')} />
-      ) : null}
-      {query.isPending ? <Skeleton rows={2} /> : null}
-      {query.isSuccess && expenses.length === 0 ? (
-        <p className="mt-2 text-sm text-muted">Sin gastos registrados.</p>
+        <ErrorBanner message={expenseErrorMessage(cancel.error, 'No se pudo anular el gasto.')} />
       ) : null}
       <ul className="divide-y divide-line">
         {expenses.map((expense) => (
@@ -88,6 +114,7 @@ export function CashExpenseList({
                 {expense.description ? <p className="text-muted">{expense.description}</p> : null}
                 <p className="text-xs text-muted">
                   {when(expense.incurred_at, expense.branch)}
+                  {showOrigin ? ` · ${expense.branch_name} · ${expense.method_display}` : ''}
                   {expense.reference ? ` · ${expense.reference}` : ''}
                   {expense.created_by_email ? ` · ${expense.created_by_email}` : ''}
                 </p>
@@ -112,7 +139,7 @@ export function CashExpenseList({
             {canceling === expense.id ? (
               <div className="mt-2 rounded-md border border-danger/40 bg-danger-soft/40 p-3">
                 <p className="text-ink">
-                  {formatMoney(expense.amount)} volverán a sumarse al efectivo esperado.
+                  {cancelNote(formatMoney(expense.amount))}
                 </p>
                 <div className="mt-2 flex gap-2">
                   <Button
@@ -135,6 +162,50 @@ export function CashExpenseList({
           </li>
         ))}
       </ul>
+    </>
+  );
+}
+
+/** Expenses paid with the cash of one drawer; only an open drawer allows changes. */
+export function CashExpenseList({
+  session,
+  when,
+  onCancel,
+}: {
+  session: CashSession;
+  when: When;
+  onCancel?: () => void;
+}) {
+  const { company, can } = useAuth();
+  const query = useQuery({
+    queryKey: queryKeys.cashExpenses(company?.id ?? '', session.id),
+    queryFn: () => cashApi.listExpenses(session.id),
+    enabled: Boolean(company),
+  });
+  const expenses = query.data ?? [];
+
+  return (
+    <div className="mt-4">
+      <h3 className="text-sm font-semibold text-ink">Gastos de esta caja</h3>
+      {query.isError ? (
+        <ErrorBanner
+          message="No se pudieron cargar los gastos."
+          onRetry={() => void query.refetch()}
+        />
+      ) : null}
+      {query.isPending ? <Skeleton rows={2} /> : null}
+      {query.isSuccess && expenses.length === 0 ? (
+        <p className="mt-2 text-sm text-muted">Sin gastos registrados.</p>
+      ) : null}
+      {expenses.length > 0 ? (
+        <ExpenseItems
+          expenses={expenses}
+          when={when}
+          canCancel={can('expenses.write') && session.status === 'open'}
+          cancelNote={(amount) => `${amount} volverán a sumarse al efectivo esperado.`}
+          onCancel={onCancel}
+        />
+      ) : null}
     </div>
   );
 }
@@ -150,13 +221,13 @@ export function CashExpensesDialog({
 }) {
   const { can } = useAuth();
   const refresh = useRefreshExpenses();
-  const [form, setForm] = useState(EMPTY);
-  const [errors, setErrors] = useState<{ category?: string; amount?: string }>({});
+  const [form, setForm] = useState(EMPTY_EXPENSE);
+  const [errors, setErrors] = useState<ExpenseFormErrors>({});
   const [message, setMessage] = useState('');
   const create = useMutation({
     mutationFn: cashApi.createExpense,
     onSuccess: (expense) => {
-      setForm(EMPTY);
+      setForm(EMPTY_EXPENSE);
       setMessage(`Gasto registrado: ${expense.category}, ${formatMoney(expense.amount)}.`);
     },
     onSettled: refresh,
@@ -165,22 +236,14 @@ export function CashExpensesDialog({
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage('');
-    const amount = parseAmount(form.amount);
-    const valid = amount !== null && Number(amount) > 0;
-    const next = {
-      ...(form.category.trim() ? {} : { category: 'Escribe en qué se gastó.' }),
-      ...(valid ? {} : { amount: 'Ingresa un monto mayor que 0, sin puntos de miles.' }),
-    };
-    setErrors(next);
-    if (!valid || next.category) return;
+    const { values, errors: next } = readExpense(form);
+    setErrors(next ?? {});
+    if (!values) return;
     create.mutate({
       branch: session.branch,
       cash_session: session.id,
       method: 'cash',
-      category: form.category.trim(),
-      amount,
-      description: form.description.trim(),
-      reference: form.reference.trim(),
+      ...values,
     });
   }
 
@@ -200,45 +263,10 @@ export function CashExpensesDialog({
       ) : null}
       {can('expenses.write') && session.status === 'open' ? (
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={submit} noValidate>
-          <Field label="Categoría" htmlFor="expense-category" error={errors.category}>
-            <Input
-              id="expense-category"
-              list="expense-categories"
-              maxLength={120}
-              value={form.category}
-              onChange={(event) => setForm({ ...form, category: event.target.value })}
-            />
-            <datalist id="expense-categories">
-              {CATEGORIES.map((category) => <option key={category} value={category} />)}
-            </datalist>
-          </Field>
-          <Field label="Monto" htmlFor="expense-amount" error={errors.amount}>
-            <Input
-              id="expense-amount"
-              inputMode="decimal"
-              value={form.amount}
-              onChange={(event) => setForm({ ...form, amount: event.target.value })}
-            />
-          </Field>
-          <Field label="Descripción (opcional)" htmlFor="expense-description">
-            <Input
-              id="expense-description"
-              maxLength={2000}
-              value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-            />
-          </Field>
-          <Field label="Boleta o factura (opcional)" htmlFor="expense-reference">
-            <Input
-              id="expense-reference"
-              maxLength={120}
-              value={form.reference}
-              onChange={(event) => setForm({ ...form, reference: event.target.value })}
-            />
-          </Field>
+          <ExpenseFields form={form} errors={errors} onChange={setForm} />
           {create.isError ? (
             <div className="sm:col-span-2">
-              <ErrorBanner message={messageOf(create.error, 'No se pudo registrar el gasto.')} />
+              <ErrorBanner message={expenseErrorMessage(create.error, 'No se pudo registrar el gasto.')} />
             </div>
           ) : null}
           <div className="sm:col-span-2">

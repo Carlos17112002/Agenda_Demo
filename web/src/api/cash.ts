@@ -24,12 +24,15 @@ export type CashSession = {
   closed_by_email: string | null;
 };
 
-/** Expense paid with the cash of a drawer. */
-export type CashExpense = {
+export type NonCashMethod = 'card' | 'transfer' | 'other';
+
+export type Expense = {
   id: UUID;
   number: string;
   branch: UUID;
+  branch_name: string;
   cash_session: UUID | null;
+  method_display: string;
   category: string;
   description: string;
   amount: string;
@@ -39,15 +42,18 @@ export type CashExpense = {
   created_by_email: string | null;
 };
 
-export type CashExpenseInput = {
+export type ExpenseInput = {
   branch: UUID;
-  cash_session: UUID;
-  method: 'cash';
   category: string;
   amount: string;
   description?: string;
   reference?: string;
-};
+  /** The server uses the current time when it is missing. */
+  incurred_at?: ISODateTime;
+} & (
+  | { method: 'cash'; cash_session: UUID }
+  | { method: NonCashMethod }
+);
 
 export type OpenCashInput = { branch: UUID; opening_amount: string; notes?: string };
 export type CloseCashInput = { closing_amount: string; closing_notes?: string };
@@ -76,11 +82,14 @@ export function createCashApi(client: ApiClient) {
       client.post<CashSession>(`/api/v1/cash-sessions/${id}/close/`, input),
 
     listExpenses: (session: UUID) =>
-      all<CashExpense>('/api/v1/expenses/', { cash_session: session, method: 'cash' }),
+      all<Expense>('/api/v1/expenses/', { cash_session: session, method: 'cash' }),
 
-    createExpense: (input: CashExpenseInput) => client.post<CashExpense>('/api/v1/expenses/', input),
+    listOtherExpenses: (page: number) =>
+      client.get<Paginated<Expense>>('/api/v1/expenses/', { exclude_method: 'cash', page }),
 
-    cancelExpense: (id: UUID) => client.post<CashExpense>(`/api/v1/expenses/${id}/cancel/`, {}),
+    createExpense: (input: ExpenseInput) => client.post<Expense>('/api/v1/expenses/', input),
+
+    cancelExpense: (id: UUID) => client.post<Expense>(`/api/v1/expenses/${id}/cancel/`, {}),
   };
 }
 
