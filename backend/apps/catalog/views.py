@@ -1,6 +1,6 @@
 from apps.tenancy.api import TenantModelViewSet
-from .models import Resource, Service
-from .serializers import ResourceSerializer, ServiceSerializer
+from .models import Resource, Service, SessionPackage
+from .serializers import ResourceSerializer, ServiceSerializer, SessionPackageSerializer
 
 
 class ResourceViewSet(TenantModelViewSet):
@@ -50,3 +50,25 @@ class ServiceViewSet(TenantModelViewSet):
         if branch:
             queryset = queryset.filter(branches__id=branch)
         return queryset.distinct()
+
+
+class SessionPackageViewSet(TenantModelViewSet):
+    """Plans of prepaid sessions on offer; editing one never changes those already sold."""
+
+    serializer_class = SessionPackageSerializer
+    audit_name = "session_package"
+    soft_delete = True
+    permission_map = {
+        "list": "catalog.read", "retrieve": "catalog.read",
+        "create": "catalog.write", "update": "catalog.write",
+        "partial_update": "catalog.write", "destroy": "catalog.write",
+    }
+    search_fields = ["name", "description"]
+    ordering_fields = ["name", "price", "session_count", "created_at"]
+
+    def queryset_for_tenant(self, tenant):
+        queryset = SessionPackage.objects.filter(company=tenant).prefetch_related("services")
+        active = self.request.query_params.get("active")
+        if active in {"true", "false"}:
+            queryset = queryset.filter(active=active == "true")
+        return queryset

@@ -15,6 +15,7 @@ import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { isoToDateTimeLocal } from '../../lib/dates';
+import { packageOptionLabel, sessionsLabel } from '../../lib/packages';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import type { CalendarSlot } from './agendaLayout';
 
@@ -81,13 +82,14 @@ export function BookingCreateDialog({
   initialSlot = null,
   onCreated,
 }: Props) {
-  const { company, bootstrap } = useAuth();
+  const { company, bootstrap, hasFeature } = useAuth();
   const queryClient = useQueryClient();
   const companyId = company?.id ?? '';
   const branches = (bootstrap?.branches ?? []).filter((branch) => branch.active);
   const [slot, setSlot] = useState<string | null>(null);
   const [customerSearch, setCustomerSearch] = useState('');
   const [banner, setBanner] = useState<string | null>(null);
+  const [packageId, setPackageId] = useState('');
   const [creatingCustomer, setCreatingCustomer] = useState(false);
   const search = useDebouncedValue(customerSearch, 300);
 
@@ -125,6 +127,7 @@ export function BookingCreateDialog({
   const intervalWeeks = watch('intervalWeeks');
   const occurrenceCount = watch('occurrenceCount');
   const customerMode = watch('customerMode');
+  const customerId = watch('customerId');
   const timezone =
     branches.find((item) => item.id === branch)?.timezone ?? 'America/Santiago';
 
@@ -175,6 +178,24 @@ export function BookingCreateDialog({
     enabled: open && Boolean(companyId && branch && service && worker && date),
   });
 
+  const packageParams = { customer: customerId, service, date };
+  const packagesQuery = useQuery({
+    queryKey: queryKeys.packageOptions(companyId, packageParams),
+    queryFn: () => agendaApi.packageOptions(packageParams),
+    enabled:
+      open &&
+      hasFeature('sales') &&
+      customerMode === 'existing' &&
+      Boolean(companyId && customerId && service && date),
+  });
+  const packageOptions = customerMode === 'existing' ? (packagesQuery.data ?? []) : [];
+  const chosenPackage = packageOptions.find((option) => option.id === packageId);
+
+  // Se propone el plan que vence primero; la persona puede elegir no usarlo.
+  useEffect(() => {
+    setPackageId(packagesQuery.data?.[0]?.id ?? '');
+  }, [packagesQuery.data]);
+
   useEffect(() => {
     if (!open || !initialSlot || !availabilityQuery.data) return;
     if (slot) return;
@@ -203,7 +224,14 @@ export function BookingCreateDialog({
       setBanner('Selecciona un horario disponible.');
       return;
     }
-    let customerId = values.customerId;
+    const wantedSessions = values.intervalWeeks ? Number(values.occurrenceCount) : 1;
+    if (chosenPackage && wantedSessions > chosenPackage.sessions_remaining) {
+      setBanner(
+        `Al plan le quedan ${sessionsLabel(chosenPackage.sessions_remaining)} y quieres crear ${wantedSessions} citas. Baja la cantidad o no uses el plan.`,
+      );
+      return;
+    }
+    let bookingCustomer = values.customerId;
     try {
       if (values.customerMode === 'new') {
         setCreatingCustomer(true);
@@ -213,17 +241,18 @@ export function BookingCreateDialog({
           email: values.email.trim(),
           phone: values.phone.trim(),
         });
-        customerId = customer.id;
+        bookingCustomer = customer.id;
         setValue('customerMode', 'existing');
         setValue('customerId', customer.id);
       }
       const bookingInput = {
         branch: values.branch,
-        customer: customerId,
+        customer: bookingCustomer,
         service: values.service,
         worker: values.worker,
         start_at: slot,
         notes: values.notes.trim(),
+        ...(chosenPackage ? { customer_package: chosenPackage.id } : {}),
       };
       let booking: Booking;
       let createdCount = 1;
@@ -241,6 +270,8 @@ export function BookingCreateDialog({
       if (!booking) throw new Error('La API no devolvió las citas creadas.');
       await queryClient.invalidateQueries({ queryKey: ['bookings', companyId] });
       await queryClient.invalidateQueries({ queryKey: ['availability', companyId] });
+      void queryClient.invalidateQueries({ queryKey: ['package-options', companyId] });
+      void queryClient.invalidateQueries({ queryKey: ['customer-packages', companyId] });
       onCreated(booking, createdCount);
       onOpenChange(false);
     } catch (error) {
@@ -248,6 +279,7 @@ export function BookingCreateDialog({
         setSlot(null);
         setBanner(error.message);
         void availabilityQuery.refetch();
+        void queryClient.invalidateQueries({ queryKey: ['package-options', companyId] });
         return;
       }
       if (error instanceof ApiError) {
@@ -265,7 +297,7 @@ export function BookingCreateDialog({
     }
   }
 
-  const busy = isSubmitting || creatingCustomer;
+  const busy = isSubmitting || creatingCustomer || packagesQuery.isLoading;
   const maxOccurrenceCount = intervalWeeks
     ? Math.floor(90 / (7 * Number(intervalWeeks))) + 1
     : 13;
@@ -476,6 +508,33 @@ export function BookingCreateDialog({
             </div>
           )}
         </fieldset>
+
+        {customerMode === 'existing' && packagesQuery.isError ? (
+          <ErrorBanner
+            message="No se pudo revisar si el cliente tiene planes; la cita se creará sin descontar sesiones."
+            onRetry={() => void packagesQuery.refetch()}
+          />
+        ) : null}
+        {packageOptions.length > 0 ? (
+          <Field
+            label="Plan de sesiones"
+            htmlFor="booking-package"
+            hint={packageId ? 'Se descuenta una sesión por cita. Si se cancela, vuelve al plan.' : undefined}
+          >
+            <Select
+              id="booking-package"
+              value={packageId}
+              onChange={(event) => setPackageId(event.target.value)}
+            >
+              {packageOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {packageOptionLabel(option)}
+                </option>
+              ))}
+              <option value="">No usar plan</option>
+            </Select>
+          </Field>
+        ) : null}
 
         <Field label="Notas" htmlFor="booking-notes" error={errors.notes?.message}>
           <Textarea id="booking-notes" rows={2} {...register('notes')} />

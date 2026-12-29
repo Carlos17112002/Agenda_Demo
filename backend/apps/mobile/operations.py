@@ -105,6 +105,7 @@ def _create_booking(*, company, membership, user, payload, request):
         company=company, branch=branch, service=data["service"],
         worker=worker, customer=data["customer"], start_at=data["start_at"],
         actor=user, notes=data.get("notes", ""),
+        customer_package=data.get("customer_package"),
     )
     return BookingSerializer(booking).data
 

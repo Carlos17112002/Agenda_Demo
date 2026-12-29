@@ -9,6 +9,8 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from apps.identity.models import Membership
+from apps.sales.models import CustomerPackage
+from apps.sales.serializers import PackageOptionSerializer
 from apps.tenancy.api import TenantModelViewSet
 from apps.tenancy.models import Branch
 
@@ -18,8 +20,10 @@ from .serializers import (
     AvailabilityQuerySerializer,
     BookingCreateSerializer,
     BookingNotesSerializer,
+    BookingPackageSerializer,
     BookingSerializer,
     BookingSeriesCreateSerializer,
+    PackageOptionsQuerySerializer,
     RescheduleSerializer,
     TransitionSerializer,
 )
@@ -28,6 +32,7 @@ from .services import (
     create_booking,
     create_booking_series,
     reschedule_booking,
+    set_booking_package,
     transition_booking,
 )
 
@@ -59,6 +64,7 @@ class BookingViewSet(TenantModelViewSet):
         "cancel": "bookings.write", "complete": "bookings.write", "no_show": "bookings.write",
         "recurring": "bookings.write", "cancel_series": "bookings.write",
         "survey": "bookings.read",
+        "package_options": "bookings.read", "package": "bookings.write",
     }
     search_fields = ["customer__first_name", "customer__last_name", "customer__email",
                      "service_name", "public_code"]
@@ -92,7 +98,8 @@ class BookingViewSet(TenantModelViewSet):
 
     def queryset_for_tenant(self, tenant):
         queryset = (Booking.objects.filter(company=tenant)
-                    .select_related("branch", "customer", "service", "worker", "recurrence_series"))
+                    .select_related("branch", "customer", "service", "worker", "recurrence_series",
+                                    "customer_package"))
         membership = self._membership()
         if membership and membership.role == Membership.Role.WORKER:
             queryset = queryset.filter(worker__membership=membership)
@@ -140,6 +147,7 @@ class BookingViewSet(TenantModelViewSet):
             company=self.get_tenant(), branch=data["branch"], service=data["service"],
             worker=data["worker"], customer=data["customer"], start_at=data["start_at"],
             source=Booking.Source.STAFF, actor=request.user, notes=data.get("notes", ""),
+            customer_package=data.get("customer_package"),
         )
         return Response(BookingSerializer(booking).data, status=status.HTTP_201_CREATED)
 
@@ -158,6 +166,7 @@ class BookingViewSet(TenantModelViewSet):
             service=data["service"], worker=data["worker"], start_at=data["start_at"],
             interval_weeks=data["interval_weeks"], occurrence_count=data["occurrence_count"],
             actor=request.user, notes=data.get("notes", ""),
+            customer_package=data.get("customer_package"),
         )
         return Response({
             "id": str(series.id), "status": series.status,
@@ -200,6 +209,36 @@ class BookingViewSet(TenantModelViewSet):
                 for slot in slots
             ],
         })
+
+    @action(detail=False, methods=["get"], url_path="package-options")
+    def package_options(self, request):
+        """Plans of a customer that can cover a service on a given day."""
+        serializer = PackageOptionsQuerySerializer(
+            data=request.query_params, context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        options = CustomerPackage.objects.filter(company=self.get_tenant()).usable(
+            customer=data["customer"], service=data["service"], on_date=data["date"],
+        )
+        if self._is_worker():
+            # Workers only learn about the plans of customers they attend.
+            options = options.filter(customer__in=Booking.objects.filter(
+                worker__membership=self._membership()).values("customer_id"))
+        return Response(PackageOptionSerializer(options, many=True).data)
+
+    @action(detail=True, methods=["post"])
+    def package(self, request, pk=None):
+        booking = self.get_object()
+        serializer = BookingPackageSerializer(
+            data=request.data, context=self.get_serializer_context(),
+        )
+        serializer.is_valid(raise_exception=True)
+        booking = set_booking_package(
+            booking=booking, actor=request.user,
+            customer_package=serializer.validated_data["customer_package"],
+        )
+        return Response(BookingSerializer(booking).data)
 
     def _transition(self, request, action_name):
         booking = self.get_object()

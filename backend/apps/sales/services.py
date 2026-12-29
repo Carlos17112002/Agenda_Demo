@@ -3,8 +3,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
-from rest_framework import status
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import ValidationError
 
 from apps.audit.services import record_event
 from apps.inventory.models import (
@@ -20,32 +19,19 @@ from apps.inventory.services import (
     record_movement,
 )
 
+from .errors import InvalidCashState, InvalidSaleState, SalesError
 from .models import (
     BookingCommission,
     CashSession,
     CommissionRate,
     CommissionReversal,
+    CustomerPackage,
     Expense,
     PaymentRecord,
     Sale,
     SaleLine,
 )
-
-
-class SalesError(APIException):
-    status_code = status.HTTP_409_CONFLICT
-    default_detail = "La operación comercial no es válida."
-    default_code = "sales_conflict"
-
-
-class InvalidSaleState(SalesError):
-    default_detail = "La venta no permite esta acción en su estado actual."
-    default_code = "invalid_sale_state"
-
-
-class InvalidCashState(SalesError):
-    default_detail = "La caja no permite esta acción en su estado actual."
-    default_code = "invalid_cash_state"
+from .packages import issue_customer_packages, revoke_customer_packages
 
 
 def _decimal(value):
@@ -58,7 +44,9 @@ def accrue_booking_commission(*, booking, actor=None):
     ).first()
     if rate is None:
         return None
-    amount = (booking.price * rate.percentage / Decimal("100")).quantize(
+    # A prepaid session is worth what the customer paid for it, not the list price.
+    base = booking.customer_package.session_value if booking.customer_package_id else booking.price
+    amount = (base * rate.percentage / Decimal("100")).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP,
     )
     commission, created = BookingCommission.objects.get_or_create(
@@ -66,7 +54,7 @@ def accrue_booking_commission(*, booking, actor=None):
         booking=booking,
         defaults={
             "worker": booking.worker, "service": booking.service, "branch": booking.branch,
-            "percentage": rate.percentage, "base_amount": booking.price, "amount": amount,
+            "percentage": rate.percentage, "base_amount": base, "amount": amount,
         },
     )
     if created:
@@ -122,9 +110,11 @@ def _normalize_sale_lines(lines, company):
         raise ValidationError({"lines": "Agrega al menos una línea."})
     seen, normalized = set(), []
     for raw in lines:
-        product, service = raw.get("product"), raw.get("service")
-        if (product is None) == (service is None):
-            raise ValidationError({"lines": "Cada línea debe tener un producto o un servicio, no ambos."})
+        product, service, package = raw.get("product"), raw.get("service"), raw.get("package")
+        if sum(item is not None for item in (product, service, package)) != 1:
+            raise ValidationError({
+                "lines": "Cada línea debe tener un producto, un servicio o un plan, solo uno.",
+            })
         quantity = _decimal(raw["quantity"])
         if quantity <= 0:
             raise ValidationError({"lines": "Las cantidades deben ser mayores que cero."})
@@ -168,6 +158,20 @@ def _normalize_sale_lines(lines, company):
                 "service": None, "description": description, "sku": sku,
                 "batch": batch, "serials": serials,
             }
+        elif package is not None:
+            _ensure_company(package, company, "package")
+            if not package.active:
+                raise ValidationError({"lines": f"El plan {package.name} está inactivo."})
+            if quantity != 1:
+                raise ValidationError({"lines": "Vende los planes de a uno por línea."})
+            key = ("package", package.pk)
+            price = raw.get("unit_price")
+            price = package.price if price is None else _decimal(price)
+            entry = {
+                "kind": SaleLine.Kind.PACKAGE, "product": None, "variant": None,
+                "variant_name": "", "service": None, "package": package,
+                "description": package.name, "sku": "",
+            }
         else:
             _ensure_company(service, company, "service")
             if not service.active:
@@ -186,7 +190,7 @@ def _normalize_sale_lines(lines, company):
         if price < 0:
             raise ValidationError({"lines": "Los precios no pueden ser negativos."})
         if key in seen:
-            raise ValidationError({"lines": "No repitas productos o servicios en las líneas."})
+            raise ValidationError({"lines": "No repitas productos, servicios o planes en las líneas."})
         seen.add(key)
         entry.update({"quantity": quantity, "unit_price": price})
         normalized.append(entry)
@@ -219,6 +223,8 @@ def create_sale(*, company, branch, lines, customer=None, warehouse=None, discou
         if not customer.active:
             raise ValidationError({"customer": "El cliente está inactivo."})
     normalized = _normalize_sale_lines(lines, company)
+    if customer is None and any(line["kind"] == SaleLine.Kind.PACKAGE for line in normalized):
+        raise ValidationError({"customer": "Selecciona el cliente que compra el plan."})
     has_products = any(line["kind"] == SaleLine.Kind.PRODUCT for line in normalized)
     if has_products:
         if warehouse is None:
@@ -261,6 +267,8 @@ def update_sale(*, sale, actor=None, **changes):
             _ensure_company(customer, current.company, "customer")
             if not customer.active:
                 raise ValidationError({"customer": "El cliente está inactivo."})
+        elif current.lines.filter(kind=SaleLine.Kind.PACKAGE).exists():
+            raise ValidationError({"customer": "Selecciona el cliente que compra el plan."})
         if warehouse is not None:
             _ensure_company(warehouse, current.company, "warehouse")
             if not warehouse.active:
@@ -332,7 +340,7 @@ def complete_sale(*, sale, payments, actor=None):
         if current.status != Sale.Status.DRAFT:
             raise InvalidSaleState("Solo se puede completar una venta en borrador.")
 
-        lines = list(current.lines.select_related("product", "variant").order_by("product_id"))
+        lines = list(current.lines.select_related("product", "variant", "package").order_by("product_id"))
         if not lines:
             raise SalesError("La venta no tiene líneas.")
         total = current.total
@@ -396,6 +404,7 @@ def complete_sale(*, sale, payments, actor=None):
         current.status = Sale.Status.COMPLETED
         current.completed_at = timezone.now()
         current.save(update_fields=["status", "completed_at", "updated_at"])
+        issue_customer_packages(sale=current, lines=lines)
         record_event(company=current.company, actor=actor, action="sale.completed",
                      instance=current, metadata={
                          "total": str(total),
@@ -413,6 +422,7 @@ def cancel_sale(*, sale, actor=None, reason=""):
             return current
 
         if current.status == Sale.Status.COMPLETED:
+            revoke_customer_packages(sale=current)
             payments = list(current.payments.select_related("cash_session"))
             for payment in payments:
                 session = payment.cash_session
@@ -659,3 +669,38 @@ def cancel_expense(*, expense, actor=None, reason=""):
         record_event(company=current.company, actor=actor, action="expense.canceled",
                      instance=current, metadata={"reason": reason})
     return current
+
+
+def sell_package(*, company, branch, customer, package, method, reference="", actor=None):
+    """Sell one plan to a customer: creates the sale, charges it and issues the sessions."""
+    with transaction.atomic():
+        sale = create_sale(
+            company=company, branch=branch, customer=customer, actor=actor,
+            lines=[{"package": package, "quantity": 1}],
+        )
+        payments = []
+        if sale.total > 0:
+            payment = {"method": method, "amount": sale.total, "reference": reference}
+            if method == PaymentRecord.Method.CASH:
+                payment["cash_session"] = CashSession.objects.filter(
+                    company=company, branch=branch, status=CashSession.Status.OPEN,
+                ).first()
+                if payment["cash_session"] is None:
+                    raise InvalidCashState(
+                        "No hay una caja abierta en la sucursal. Abre la caja o usa otro medio de pago."
+                    )
+            payments.append(payment)
+        sale = complete_sale(sale=sale, payments=payments, actor=actor)
+        return CustomerPackage.objects.get(sale_line__sale=sale)
+
+
+def cancel_customer_package(*, customer_package, actor=None, reason=""):
+    """Undo the purchase of a plan by canceling its sale, which refunds the payment."""
+    sale = customer_package.sale_line.sale
+    if sale.lines.count() > 1:
+        raise SalesError(
+            f"La venta {sale.number} incluye otros productos o servicios; anula la venta completa."
+        )
+    cancel_sale(sale=sale, actor=actor, reason=reason)
+    customer_package.refresh_from_db()
+    return customer_package

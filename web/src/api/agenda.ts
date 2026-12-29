@@ -31,6 +31,8 @@ export type Booking = {
   recurrence_index: number | null;
   recurrence_count: number | null;
   recurrence_interval_weeks: number | null;
+  customer_package: UUID | null;
+  customer_package_name: string | null;
   created_at: ISODateTime;
   updated_at: ISODateTime;
 };
@@ -55,6 +57,7 @@ export type BookingCreateInput = {
   worker: UUID;
   start_at: ISODateTime;
   notes?: string;
+  customer_package?: UUID;
 };
 
 export type RecurringBookingCreateInput = BookingCreateInput & {
@@ -73,6 +76,21 @@ export type BookingSeriesResult = {
 export type CancelBookingSeriesResult = {
   canceled_count: number;
   bookings: Booking[];
+};
+
+/** Plan of a customer that can cover a booking. */
+export type PackageOption = {
+  id: UUID;
+  name: string;
+  session_count: number;
+  sessions_remaining: number;
+  expires_on: ISODate | null;
+};
+
+export type PackageOptionParams = {
+  customer: UUID;
+  service: UUID;
+  date: ISODate;
 };
 
 export type AvailabilityParams = {
@@ -137,6 +155,14 @@ export function createAgendaApi(client: ApiClient) {
 
     bookingSurvey: (id: UUID) =>
       client.get<BookingSurveyLink>(`/api/v1/bookings/${id}/survey/`),
+
+    packageOptions: (params: PackageOptionParams) =>
+      client.get<PackageOption[]>('/api/v1/bookings/package-options/', { ...params }),
+
+    setBookingPackage: (id: UUID, customerPackage: UUID | null) =>
+      client.post<Booking>(`/api/v1/bookings/${id}/package/`, {
+        customer_package: customerPackage,
+      }),
 
     updateNotes: (id: UUID, notes: string) =>
       client.patch<Booking>(`/api/v1/bookings/${id}/`, { notes }),

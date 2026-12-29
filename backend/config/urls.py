@@ -32,7 +32,7 @@ from apps.billing.views import (
     SubscriptionPaymentViewSet, SubscriptionViewSet,
 )
 from apps.bookings.views import BookingViewSet
-from apps.catalog.views import ResourceViewSet, ServiceViewSet
+from apps.catalog.views import ResourceViewSet, ServiceViewSet, SessionPackageViewSet
 from apps.customers.views import CustomerViewSet
 from apps.legal.views import (
     LegalAcceptView, PublicLegalView, SaasLegalView,
@@ -50,6 +50,7 @@ from apps.mobile.views import (
     MobileNotificationView, MobileOperationView, MobileSyncView,
 )
 from apps.sales.views import (
+    CustomerPackageViewSet,
     BookingCommissionViewSet, CashSessionViewSet, CommissionRateViewSet,
     ExpenseViewSet, PaymentRecordViewSet, SaleViewSet,
 )
@@ -75,6 +76,7 @@ router.register("service-consent-acceptances", ServiceConsentAcceptanceViewSet, 
 router.register("customers", CustomerViewSet, basename="customer")
 router.register("services", ServiceViewSet, basename="service")
 router.register("resources", ResourceViewSet, basename="resource")
+router.register("session-packages", SessionPackageViewSet, basename="session-package")
 router.register("workers", WorkerProfileViewSet, basename="worker")
 router.register("working-hours", WorkingHoursViewSet, basename="working-hours")
 router.register("time-off", TimeOffViewSet, basename="time-off")
@@ -84,6 +86,7 @@ router.register("branch-closures", BranchClosureViewSet, basename="branch-closur
 router.register("bookings", BookingViewSet, basename="booking")
 router.register("purchases", PurchaseOrderViewSet, basename="purchase-order")
 router.register("sales", SaleViewSet, basename="sale")
+router.register("customer-packages", CustomerPackageViewSet, basename="customer-package")
 router.register("cash-sessions", CashSessionViewSet, basename="cash-session")
 router.register("expenses", ExpenseViewSet, basename="expense")
 router.register("payments", PaymentRecordViewSet, basename="payment")

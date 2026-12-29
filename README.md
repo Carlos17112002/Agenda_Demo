@@ -79,6 +79,9 @@ entorno, pruebas E2E y despliegue con Nginx.
 - `/api/v1/customers/` — clientes de la empresa (`customers.read` / `customers.write`); búsqueda por nombre, correo, teléfono o documento y filtro `active`.
 - `/api/v1/services/` — catálogo de servicios con duración, precio, buffers y sucursales opcionales (`catalog.read` / `catalog.write`); filtros `active` y `branch`.
 - `/api/v1/resources/` — cabinas, máquinas y equipos por sucursal con cantidad (`catalog.read` / `catalog.write`); un servicio declara los que ocupa en su campo `resources` y la agenda no permite usar más unidades de las disponibles a la misma hora. Cantidad `0` significa fuera de servicio.
+- `/api/v1/session-packages/` — planes de sesiones a la venta: nombre, precio, cantidad de sesiones, servicios incluidos y vigencia opcional en días (`catalog.read` / `catalog.write`).
+- `/api/v1/customer-packages/` — planes comprados y su saldo (`sales.read`); `POST` vende uno creando y cobrando la venta, y `/{id}/cancel/` la anula si no tiene sesiones usadas (`sales.write`).
+- `/api/v1/bookings/package-options/?customer=&service=&date=` — planes que pueden cubrir una cita; `customer_package` al crearla (o `POST /api/v1/bookings/{id}/package/`) descuenta una sesión, y `null` la devuelve.
 - `/api/v1/workers/` — trabajadores con sucursales y vínculo opcional a membresía (`workforce.read` / `workforce.write`).
 - `/api/v1/working-hours/` — turnos semanales por trabajador y sucursal; valida solapamientos y orden de horas.
 - `/api/v1/time-off/` — ausencias por trabajador y sucursal opcional.

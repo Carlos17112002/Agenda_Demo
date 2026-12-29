@@ -85,6 +85,11 @@ class Booking(TenantScopedModel):
         related_name="occurrences",
     )
     recurrence_index = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Prepaid plan that covers this booking; it takes one session unless it is canceled.
+    customer_package = models.ForeignKey(
+        "sales.CustomerPackage", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="bookings",
+    )
 
     service_name = models.CharField(max_length=160)
     duration_minutes = models.PositiveSmallIntegerField()

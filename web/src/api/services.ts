@@ -42,6 +42,15 @@ export function createServicesApi(client: ApiClient) {
     list: (params: ServiceListParams = {}) =>
       client.get<Paginated<Service>>('/api/v1/services/', { ...params }),
 
+    listAll: async (params: Omit<ServiceListParams, 'page'> = {}): Promise<Service[]> => {
+      const results: Service[] = [];
+      for (let page = 1; ; page += 1) {
+        const data = await client.get<Paginated<Service>>('/api/v1/services/', { ...params, page });
+        results.push(...data.results);
+        if (!data.next) return results;
+      }
+    },
+
     create: (input: ServiceInput) =>
       client.post<Service>('/api/v1/services/', input),
 

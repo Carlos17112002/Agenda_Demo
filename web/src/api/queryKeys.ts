@@ -1,4 +1,4 @@
-import type { BookingListParams, AvailabilityParams } from './agenda';
+import type { AvailabilityParams, BookingListParams, PackageOptionParams } from './agenda';
 import type { CustomerListParams } from './customers';
 import type {
   AssetListParams, BatchListParams, DocumentListParams, ProductListParams,
@@ -26,6 +26,11 @@ export const queryKeys = {
     ['customer-medical-record', companyId, customerId] as const,
   services: (companyId: UUID, params: ServiceListParams) => list('services', companyId, params),
   resources: (companyId: UUID) => ['resources', companyId] as const,
+  sessionPackages: (companyId: UUID) => ['session-packages', companyId] as const,
+  customerPackages: (companyId: UUID, customerId: UUID) =>
+    ['customer-packages', companyId, customerId] as const,
+  packageOptions: (companyId: UUID, params: PackageOptionParams) =>
+    list('package-options', companyId, params),
   workers: (companyId: UUID, params: object) => list('workers', companyId, params),
   workingHours: (companyId: UUID, workerId: UUID) =>
     ['working-hours', companyId, workerId] as const,

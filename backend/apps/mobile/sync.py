@@ -51,7 +51,8 @@ SYNC_REGISTRY = {
     "bookings": SyncResource(
         Booking, BookingSerializer, ("bookings.read", "bookings.own.read"),
         feature="bookings",
-        select_related=("branch", "customer", "service", "worker", "recurrence_series"),
+        select_related=("branch", "customer", "service", "worker", "recurrence_series",
+                        "customer_package"),
         branch_fields=("branch_id",),
     ),
     "products": SyncResource(

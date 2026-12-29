@@ -90,6 +90,13 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 - `/api/v1/resources/` administra cabinas y equipos por sucursal con cantidad; los servicios declaran los que ocupan. Disponibilidad, alta, series, reprogramación, portal público y operaciones móviles respetan la capacidad. La migración `catalog 0002` crea el modelo; sin recursos asignados la agenda funciona igual que antes.
 - La web administra recursos desde Servicios. La app móvil respeta los cupos, pero todavía no permite editar recursos.
 
+### Planes de sesiones
+
+- `/api/v1/session-packages/` administra los planes y `/api/v1/customer-packages/` los vende y muestra el saldo. La venta pasa por el flujo normal: entra en caja y reportes, y se anula solo si no hay citas usando el plan.
+- Cada cita puede usar un plan del cliente que incluya el servicio, tenga sesiones y no venza antes de ese día; una serie descuenta una por cita o no crea ninguna. «No asistió» gasta la sesión, pero el equipo puede devolverla desde el detalle. Con la comisión ya calculada no se cambia el plan.
+- La web crea planes desde Servicios, los vende y consulta desde Clientes («Planes») y los propone al agendar. Migraciones: `catalog 0003`, `sales 0006` y `bookings 0005`.
+- Pendiente: la app móvil y el portal público no eligen planes (el equipo puede asociarlos después desde la web), y la web todavía no abre cajas, necesarias para vender en efectivo.
+
 ### Inventario — recetas de servicios y consumo automático
 
 - Cada servicio admite insumos por sucursal, bodega, producto y variante, con cantidades decimales y administración web en la ficha de Servicios. La API exige permisos `inventory.read`/`inventory.write`, valida tenant y compatibilidad de sucursal/bodega, e impide configurar productos inactivos, objetos o productos con series individuales.

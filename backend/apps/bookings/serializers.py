@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from apps.catalog.models import Service
 from apps.customers.models import Customer
+from apps.sales.models import CustomerPackage
 from apps.tenancy.models import Branch
 from apps.tenancy.serializers import request_tenant
 from apps.workforce.models import WorkerProfile
@@ -44,6 +45,13 @@ class BookingSerializer(serializers.ModelSerializer):
         source="recurrence_series.interval_weeks", read_only=True, allow_null=True,
     )
 
+    customer_package = serializers.UUIDField(
+        source="customer_package_id", read_only=True, allow_null=True,
+    )
+    customer_package_name = serializers.CharField(
+        source="customer_package.name", read_only=True, allow_null=True,
+    )
+
     class Meta:
         model = Booking
         fields = [
@@ -52,7 +60,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "start_at", "end_at", "duration_minutes", "price", "status", "status_display",
             "source", "source_display", "notes", "public_code", "canceled_at",
             "canceled_reason", "recurrence_series", "recurrence_index", "recurrence_count",
-            "recurrence_interval_weeks",
+            "recurrence_interval_weeks", "customer_package", "customer_package_name",
             "created_at", "updated_at",
         ]
         read_only_fields = fields
@@ -71,11 +79,15 @@ class BookingCreateSerializer(serializers.Serializer):
     worker = serializers.PrimaryKeyRelatedField(queryset=WorkerProfile.objects.all())
     start_at = serializers.DateTimeField()
     notes = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+    customer_package = serializers.PrimaryKeyRelatedField(
+        queryset=CustomerPackage.objects.all(), required=False, allow_null=True,
+    )
 
     def validate(self, attrs):
         company = _tenant(self.context["request"])
         for field in ["branch", "customer", "service", "worker"]:
             _ensure_company(attrs[field], company, field)
+        _ensure_company(attrs.get("customer_package"), company, "customer_package")
         return attrs
 
 
@@ -106,6 +118,29 @@ class RescheduleSerializer(serializers.Serializer):
 
 class TransitionSerializer(serializers.Serializer):
     reason = serializers.CharField(required=False, allow_blank=True, max_length=240)
+
+
+class BookingPackageSerializer(serializers.Serializer):
+    customer_package = serializers.PrimaryKeyRelatedField(
+        queryset=CustomerPackage.objects.all(), allow_null=True,
+    )
+
+    def validate_customer_package(self, customer_package):
+        return _ensure_company(
+            customer_package, _tenant(self.context["request"]), "customer_package",
+        )
+
+
+class PackageOptionsQuerySerializer(serializers.Serializer):
+    customer = serializers.PrimaryKeyRelatedField(queryset=Customer.objects.all())
+    service = serializers.PrimaryKeyRelatedField(queryset=Service.objects.all())
+    date = serializers.DateField()
+
+    def validate(self, attrs):
+        company = _tenant(self.context["request"])
+        for field in ["customer", "service"]:
+            _ensure_company(attrs[field], company, field)
+        return attrs
 
 
 class PublicRescheduleSerializer(serializers.Serializer):

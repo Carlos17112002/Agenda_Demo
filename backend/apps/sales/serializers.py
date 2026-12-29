@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.catalog.models import Service
+from apps.catalog.models import Service, SessionPackage
 from apps.customers.models import Customer
 from apps.inventory.models import (
     CustomerReturn,
@@ -19,6 +19,7 @@ from .models import (
     BookingCommission,
     CashSession,
     CommissionRate,
+    CustomerPackage,
     Expense,
     PaymentRecord,
     Sale,
@@ -63,7 +64,7 @@ class SaleLineSerializer(serializers.ModelSerializer):
     class Meta:
         model = SaleLine
         fields = ["id", "kind", "kind_display", "product", "product_name", "service",
-                  "service_name", "variant", "variant_name", "description", "sku",
+                  "service_name", "package", "variant", "variant_name", "description", "sku",
                   "quantity", "unit_price", "unit_cost", "batch", "serials", "line_total"]
         read_only_fields = fields
 
@@ -138,6 +139,9 @@ class SaleLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
     service = serializers.PrimaryKeyRelatedField(
         queryset=Service.objects.all(), required=False, allow_null=True,
     )
+    package = serializers.PrimaryKeyRelatedField(
+        queryset=SessionPackage.objects.all(), required=False, allow_null=True,
+    )
     variant = serializers.PrimaryKeyRelatedField(
         queryset=ProductVariant.objects.all(), required=False, allow_null=True,
     )
@@ -154,9 +158,10 @@ class SaleLineInputSerializer(RejectCompanyMixin, serializers.Serializer):
     )
 
     def validate(self, attrs):
-        if (attrs.get("product") is None) == (attrs.get("service") is None):
+        items = [attrs.get(field) for field in ("product", "service", "package")]
+        if sum(item is not None for item in items) != 1:
             raise serializers.ValidationError(
-                "Cada línea debe indicar un producto o un servicio, no ambos."
+                "Cada línea debe indicar un producto, un servicio o un plan, solo uno."
             )
         return attrs
 
@@ -330,3 +335,48 @@ class CommissionReversalInputSerializer(serializers.Serializer):
     amount = serializers.DecimalField(
         max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False,
     )
+
+
+class CustomerPackageSerializer(serializers.ModelSerializer):
+    customer_name = serializers.CharField(source="customer.__str__", read_only=True)
+    branch_name = serializers.CharField(source="branch.name", read_only=True)
+    service_names = serializers.SerializerMethodField()
+    sessions_used = serializers.IntegerField(read_only=True)
+    sessions_remaining = serializers.IntegerField(read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    expired = serializers.BooleanField(read_only=True)
+    sale = serializers.UUIDField(source="sale_line.sale_id", read_only=True)
+    sale_number = serializers.CharField(source="sale_line.sale.number", read_only=True)
+    price = serializers.DecimalField(
+        source="sale_line.line_total", max_digits=18, decimal_places=2, read_only=True,
+    )
+
+    class Meta:
+        model = CustomerPackage
+        fields = ["id", "customer", "customer_name", "package", "name", "branch", "branch_name",
+                  "services", "service_names", "session_count", "sessions_used",
+                  "sessions_remaining", "session_value", "price", "expires_on", "expired",
+                  "status", "status_display", "sale", "sale_number", "created_at"]
+        read_only_fields = fields
+
+    def get_service_names(self, obj):
+        return [service.name for service in obj.services.all()]
+
+
+class PackageOptionSerializer(serializers.ModelSerializer):
+    """What the agenda needs to offer a plan; leaves out prices and sales."""
+
+    sessions_remaining = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = CustomerPackage
+        fields = ["id", "name", "session_count", "sessions_remaining", "expires_on"]
+        read_only_fields = fields
+
+
+class SellPackageSerializer(RejectCompanyMixin, serializers.Serializer):
+    branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all())
+    customer = serializers.PrimaryKeyRelatedField(queryset=Customer.objects.all())
+    package = serializers.PrimaryKeyRelatedField(queryset=SessionPackage.objects.all())
+    method = serializers.ChoiceField(choices=PaymentRecord.Method.choices)
+    reference = serializers.CharField(required=False, allow_blank=True, max_length=120)
