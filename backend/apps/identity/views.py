@@ -1,10 +1,10 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 import logging
+from urllib.parse import quote
 from django.core import signing
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
-from django.urls import reverse
 from django.utils import timezone
 from django.conf import settings
 from rest_framework import serializers, status
@@ -108,9 +108,19 @@ class PasswordResetRequestView(APIView):
         user = User.objects.filter(email__iexact=serializer.validated_data["email"], is_active=True).first()
         if user:
             token = signing.dumps({"uid": str(user.pk), "epoch": int(user.jwt_valid_after.timestamp()) if user.jwt_valid_after else 0}, salt="identity.password-reset")
-            reset_url = request.build_absolute_uri(reverse("password-reset-confirm"))
+            # In the fragment, so the token never reaches the panel's server logs.
+            link = f"{settings.AGENDA_WEB_BASE_URL}/restablecer#token={quote(token, safe='')}"
+            greeting = f"Hola {user.first_name}:" if user.first_name else "Hola:"
+            body = (
+                f"{greeting}\n\n"
+                "Recibimos una solicitud para cambiar tu contraseña de AGENDA. "
+                "Elige una nueva en este enlace:\n\n"
+                f"{link}\n\n"
+                "El enlace vence en una hora y sirve una sola vez. "
+                "Si no lo pediste, ignora este mensaje: tu contraseña no cambiará.\n"
+            )
             try:
-                send_mail("Restablece tu contraseña", f"Usa este token en {reset_url}: {token}\nEl enlace vence en una hora.", None, [user.email])
+                send_mail("Restablece tu contraseña", body, None, [user.email])
             except Exception:
                 # An error response would reveal that the account exists.
                 logger.exception("password_reset_email_failed user_id=%s", user.pk)
@@ -128,10 +138,10 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
                 "password_reset_invalid_token ip=%s",
                 _client_ip(self.context.get("request")),
             )
-            raise serializers.ValidationError({"token": "El token no es válido o venció."})
+            raise serializers.ValidationError({"token": "El enlace no es válido o venció. Pide uno nuevo."})
         epoch = int(user.jwt_valid_after.timestamp()) if user.jwt_valid_after else 0
         if payload.get("epoch") != epoch:
-            raise serializers.ValidationError({"token": "El token ya fue utilizado o invalidado."})
+            raise serializers.ValidationError({"token": "Este enlace ya se usó o dejó de ser válido. Pide uno nuevo."})
         validate_password(attrs["new_password"], user=user)
         attrs["_user"] = user
         return attrs
@@ -147,8 +157,9 @@ class PasswordResetConfirmView(APIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data["_user"]
         user.set_password(serializer.validated_data["new_password"])
+        user.must_change_password = False
         user.jwt_valid_after = timezone.now()
-        user.save(update_fields=["password", "jwt_valid_after"])
+        user.save(update_fields=["password", "must_change_password", "jwt_valid_after"])
         revoke_user_tokens(user)
         return Response({"detail": "La contraseña fue actualizada. Inicia sesión nuevamente."})
 
