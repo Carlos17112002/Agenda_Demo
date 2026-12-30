@@ -125,6 +125,8 @@ export type BookingTip = {
   method_display: string;
   amount: string;
   received_at: ISODateTime;
+  /** Already handed over to the worker by the business. */
+  delivered: boolean;
 };
 
 export type PackageOptionParams = {

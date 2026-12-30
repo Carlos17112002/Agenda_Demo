@@ -232,12 +232,23 @@ class BookingPaymentInputSerializer(RejectCompanyMixin, serializers.Serializer):
 class TipSerializer(serializers.ModelSerializer):
     worker_name = serializers.CharField(source="worker.__str__", read_only=True)
     method_display = serializers.CharField(source="get_method_display", read_only=True)
+    delivered = serializers.SerializerMethodField()
 
     class Meta:
         model = Tip
         fields = ["id", "worker", "worker_name", "method", "method_display", "amount",
-                  "received_at"]
+                  "received_at", "delivered"]
         read_only_fields = fields
+
+    def get_delivered(self, obj):
+        return obj.delivery_id is not None
+
+
+class TipDeliveryInputSerializer(RejectCompanyMixin, serializers.Serializer):
+    worker = serializers.UUIDField()
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
+    date_from = serializers.DateField(required=False, allow_null=True)
+    date_to = serializers.DateField(required=False, allow_null=True)
 
 
 class TipInputSerializer(RejectCompanyMixin, serializers.Serializer):

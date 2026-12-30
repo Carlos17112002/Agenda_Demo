@@ -8,10 +8,11 @@ from django.db.models.functions import Round, TruncDate
 from rest_framework.exceptions import ValidationError
 
 from apps.bookings.models import Booking
-from apps.sales.models import CashSession, Expense, PaymentRecord, Sale, SaleLine, Tip
+from apps.sales.models import CashSession, Expense, PaymentRecord, Sale, SaleLine, Tip, TipDelivery
 from apps.tenancy.permissions import exclude_branches
 from apps.workforce.models import WorkerProfile
 
+RECENT_TIP_DELIVERIES = 20
 MONEY_FIELD = DecimalField(max_digits=18, decimal_places=4)
 
 
@@ -442,8 +443,7 @@ def cash_summary(*, company, date_from=None, date_to=None, branch=None, denied_b
     }
 
 
-def tips_summary(*, company, date_from=None, date_to=None, branch=None, denied_branches=()):
-    """Tips of each worker: cash is handed over on the spot, the rest is owed by the business."""
+def tips_in_period(*, company, date_from=None, date_to=None, branch=None, denied_branches=()):
     start, end = _bounds(date_from, date_to, _timezone_for(branch))
     tips = Tip.objects.filter(company=company, status=Tip.Status.ACTIVE)
     tips = exclude_branches(tips, denied_branches, ("branch_id",))
@@ -453,18 +453,36 @@ def tips_summary(*, company, date_from=None, date_to=None, branch=None, denied_b
         tips = tips.filter(received_at__gte=start)
     if end is not None:
         tips = tips.filter(received_at__lt=end)
+    return tips
+
+
+def tips_summary(*, company, date_from=None, date_to=None, branch=None, denied_branches=()):
+    """Tips of each worker: cash is handed over on the spot, the rest is owed by the business."""
+    tips = tips_in_period(
+        company=company, date_from=date_from, date_to=date_to, branch=branch,
+        denied_branches=denied_branches,
+    )
     is_cash = Q(method=PaymentRecord.Method.CASH)
+    delivered = Q(delivery__isnull=False)
     sums = {
         "count": Count("id"), "total": Sum("amount"),
-        "cash": Sum("amount", filter=is_cash), "to_deliver": Sum("amount", filter=~is_cash),
+        "cash": Sum("amount", filter=is_cash), "delivered": Sum("amount", filter=delivered),
+        "to_deliver": Sum("amount", filter=~is_cash & ~delivered),
     }
 
     def _row(row):
         return {"count": row["count"],
-                **{key: _money(row[key]) for key in ("total", "cash", "to_deliver")}}
+                **{key: _money(row[key]) for key in ("total", "cash", "delivered", "to_deliver")}}
 
     by_worker = (tips.order_by().values("worker_id", "worker__first_name", "worker__last_name")
                  .annotate(**sums).order_by("-total", "worker__first_name"))
+    deliveries = (
+        TipDelivery.objects.filter(pk__in=tips.order_by().values("delivery_id"))
+        .exclude(pk__in=Tip.objects.filter(
+            company=company, delivery__isnull=False, branch_id__in=denied_branches,
+        ).values("delivery_id"))
+        .select_related("worker").order_by("-delivered_at")[:RECENT_TIP_DELIVERIES]
+    )
     return {
         "totals": _row(tips.order_by().aggregate(**sums)),
         "by_worker": [{
@@ -472,4 +490,8 @@ def tips_summary(*, company, date_from=None, date_to=None, branch=None, denied_b
             "worker_name": f"{row['worker__first_name']} {row['worker__last_name']}".strip(),
             **_row(row),
         } for row in by_worker],
+        "deliveries": [{
+            "id": str(item.id), "worker_name": str(item.worker), "amount": _money(item.amount),
+            "delivered_at": item.delivered_at.isoformat(),
+        } for item in deliveries],
     }

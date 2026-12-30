@@ -74,8 +74,9 @@ export function BookingTipsSection({ booking }: { booking: Booking }) {
             <li key={tip.id} className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm">
               <span className="text-ink">
                 {formatMoney(tip.amount)} · {tip.method_display} · para {tip.worker_name}
+                {tip.delivered ? ' · entregada' : ''}
               </span>
-              {canWrite ? (
+              {canWrite && !tip.delivered ? (
                 <Button
                   variant="ghost"
                   disabled={undo.isPending}

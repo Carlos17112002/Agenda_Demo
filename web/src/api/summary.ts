@@ -134,6 +134,8 @@ export type TipTotals = {
   total: string;
   /** Handed to the worker on the spot. */
   cash: string;
+  /** Received by the business and already handed over. */
+  delivered: string;
   /** Received by the business, still owed to the worker. */
   to_deliver: string;
 };
@@ -141,7 +143,11 @@ export type TipTotals = {
 export type TipsSummary = {
   totals: TipTotals;
   by_worker: (TipTotals & { worker: UUID; worker_name: string })[];
+  deliveries: { id: UUID; worker_name: string; amount: string; delivered_at: string }[];
 };
+
+/** Without dates it covers every tip. */
+export type TipsPeriod = { date_from?: ISODate; date_to?: ISODate };
 
 export type SummaryParams = {
   date_from: ISODate;
@@ -159,8 +165,12 @@ export function createSummaryApi(client: ApiClient) {
       client.get<SalesSummary>('/api/v1/reports/sales-summary/', { ...params }),
     cash: (params: SummaryParams) =>
       client.get<CashSummary>('/api/v1/reports/cash-summary/', { ...params }),
-    tips: (params: { date_from: ISODate; date_to: ISODate }) =>
+    tips: (params: TipsPeriod) =>
       client.get<TipsSummary>('/api/v1/reports/tips-summary/', { ...params }),
+    deliverTips: (input: TipsPeriod & { worker: UUID; amount: string }) =>
+      client.post<{ id: UUID; amount: string }>('/api/v1/tips/deliveries/', input),
+    undoTipDelivery: (id: UUID) =>
+      client.post<void>(`/api/v1/tips/deliveries/${id}/undo/`, {}),
     export: (params: ExportParams) =>
       client.download('/api/v1/reports/export/', { ...params }),
   };

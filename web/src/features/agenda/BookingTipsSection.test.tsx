@@ -17,6 +17,7 @@ const booking = { id: 'booking-1', status: 'completed', worker_name: 'Ana Paz' }
 const tip = {
   id: 'tip-1', worker: 'worker-1', worker_name: 'Ana Paz', method: 'card',
   method_display: 'Tarjeta', amount: '2000.00', received_at: '2026-12-29T15:00:00Z',
+  delivered: false,
 };
 
 function renderSection(
@@ -84,6 +85,13 @@ describe('BookingTipsSection', () => {
     renderSection();
     await userEvent.click(await screen.findByRole('button', { name: /Quitar propina de/ }));
     expect(await screen.findByText('Sin propina.')).toBeInTheDocument();
+  });
+
+  test('una propina entregada no se puede quitar', async () => {
+    respond([{ ...tip, delivered: true }]);
+    renderSection();
+    expect(await screen.findByText(/para Ana Paz · entregada/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Quitar/ })).not.toBeInTheDocument();
   });
 
   test('explica por qué no se guardó', async () => {

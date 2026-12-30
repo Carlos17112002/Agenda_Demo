@@ -44,7 +44,8 @@ from apps.inventory.views import (
     StocktakeViewSet, SupplierViewSet, TransferViewSet, WarehouseViewSet,
 )
 from apps.reports.views import (
-    CashSummaryView, ReportExportView, SalesSummaryView, TipsSummaryView,
+    CashSummaryView, ReportExportView, SalesSummaryView, TipDeliveryUndoView,
+    TipDeliveryView, TipsSummaryView,
 )
 from apps.mobile.views import (
     MobileBootstrapView, MobileDeviceDetailView, MobileDeviceView,
@@ -195,6 +196,11 @@ urlpatterns = [
     path("api/v1/reports/sales-summary/", SalesSummaryView.as_view(), name="sales-summary"),
     path("api/v1/reports/cash-summary/", CashSummaryView.as_view(), name="cash-summary"),
     path("api/v1/reports/tips-summary/", TipsSummaryView.as_view(), name="tips-summary"),
+    path("api/v1/tips/deliveries/", TipDeliveryView.as_view(), name="tip-deliveries"),
+    path(
+        "api/v1/tips/deliveries/<uuid:delivery_id>/undo/",
+        TipDeliveryUndoView.as_view(), name="tip-delivery-undo",
+    ),
     path("api/v1/reports/export/", ReportExportView.as_view(), name="reports-export"),
     path("api/v1/saas/summary/", SaasSummaryView.as_view(), name="saas-summary"),
     path("api/v1/saas/legal/", SaasLegalView.as_view(), name="saas-legal"),

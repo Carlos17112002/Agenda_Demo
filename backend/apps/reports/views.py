@@ -7,13 +7,15 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.sales.serializers import TipDeliveryInputSerializer
+from apps.sales.tips import deliver_tips, undo_tip_delivery
 from apps.tenancy.authentication import resolve_tenant
 from apps.tenancy.models import Branch
 from apps.tenancy.permissions import HasTenantContext, HasTenantPermission, denied_branch_ids
 from apps.workforce.models import WorkerProfile
 
 from .exports import build_excel, build_pdf, export_filename
-from .services import cash_summary, parse_report_date, sales_summary, tips_summary
+from .services import cash_summary, parse_report_date, sales_summary, tips_in_period, tips_summary
 
 
 class ReportView(APIView):
@@ -142,3 +144,41 @@ class TipsSummaryView(ReportView):
             company=tenant, date_from=date_from, date_to=date_to, branch=branch,
             denied_branches=self.get_denied_branch_ids(tenant),
         ), status=status.HTTP_200_OK)
+
+
+class TipDeliveryView(ReportView):
+    """Record that the tips owed to a worker in a period were handed over."""
+
+    required_tenant_permission = "commissions.manage"
+
+    def post(self, request):
+        tenant = self.get_tenant()
+        serializer = TipDeliveryInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        worker = WorkerProfile.objects.filter(pk=data["worker"], company=tenant).first()
+        if worker is None:
+            raise ValidationError({"worker": "El trabajador no pertenece a la empresa activa."})
+        delivery = deliver_tips(
+            company=tenant, worker=worker, expected=data["amount"], actor=request.user,
+            tips=tips_in_period(
+                company=tenant, date_from=data.get("date_from"), date_to=data.get("date_to"),
+                denied_branches=self.get_denied_branch_ids(tenant),
+            ),
+        )
+        return Response(
+            {"id": str(delivery.id), "amount": str(delivery.amount)},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class TipDeliveryUndoView(ReportView):
+    required_tenant_permission = "commissions.manage"
+
+    def post(self, request, delivery_id):
+        tenant = self.get_tenant()
+        undo_tip_delivery(
+            company=tenant, delivery_id=delivery_id, actor=request.user,
+            denied_branches=self.get_denied_branch_ids(tenant),
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)

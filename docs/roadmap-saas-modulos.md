@@ -141,7 +141,8 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 - El detalle de una reserva permite anotar propinas para quien la atiende (`/api/v1/bookings/{id}/tips/`, migración `sales 0008`), también si la cubre un plan. Ver exige `sales.read`; anotar y quitar, `sales.write`. No se aceptan en reservas canceladas o con inasistencia.
 - No son ventas ni entran en la caja, los informes o las comisiones: el efectivo se entrega al trabajador en el momento y lo demás queda «Por entregar».
 - Comisiones muestra el total por trabajador en un período (`/api/v1/reports/tips-summary/`, con `commissions.read`).
-- Pendiente: marcar propinas como entregadas, que cada trabajador vea las suyas y anotarlas en la app móvil.
+- Las que no son en efectivo se marcan como entregadas por trabajador y período (`/api/v1/tips/deliveries/`, con `commissions.manage`, migración `sales 0009`). Si el monto cambió desde que se mostró, no se guarda. La entrega se puede deshacer y mientras exista no se pueden quitar sus propinas. No mueve dinero de la caja.
+- Pendiente: que cada trabajador vea las suyas y anotarlas en la app móvil.
 
 ### Caja en la web
 

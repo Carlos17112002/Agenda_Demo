@@ -7,7 +7,7 @@ from django.utils import timezone
 from apps.audit.models import AuditEvent
 from apps.identity.models import Membership, PermissionGrant
 from apps.reports.services import sales_summary
-from apps.sales.models import CashSession, Tip
+from apps.sales.models import CashSession, Tip, TipDelivery
 from apps.tenancy.tests.utils import (
     make_company, make_context, make_membership, make_user, tenant_client,
 )
@@ -15,6 +15,7 @@ from apps.tenancy.tests.utils import (
 from .test_packages import PackageScenarioMixin
 
 SUMMARY = "/api/v1/reports/tips-summary/"
+DELIVERIES = "/api/v1/tips/deliveries/"
 
 
 class TipTests(PackageScenarioMixin, TestCase):
@@ -49,7 +50,8 @@ class TipTests(PackageScenarioMixin, TestCase):
         self.tip("1500", "transfer")
         self.tip("1000", "cash")
         data = self.summary()
-        expected = {"count": 3, "total": "4500.00", "cash": "1000.00", "to_deliver": "3500.00"}
+        expected = {"count": 3, "total": "4500.00", "cash": "1000.00",
+                    "delivered": "0.00", "to_deliver": "3500.00"}
         self.assertEqual(data["totals"], expected)
         self.assertEqual(data["by_worker"], [
             {"worker": str(self.worker.id), "worker_name": "Ana Paz", **expected},
@@ -71,7 +73,8 @@ class TipTests(PackageScenarioMixin, TestCase):
         self.assertEqual(self.undo(tip).status_code, 404)
         self.assertEqual(Tip.objects.get().status, Tip.Status.CANCELED)
         self.assertEqual(self.summary()["totals"],
-                         {"count": 0, "total": "0.00", "cash": "0.00", "to_deliver": "0.00"})
+                         {"count": 0, "total": "0.00", "cash": "0.00",
+                          "delivered": "0.00", "to_deliver": "0.00"})
 
     def test_rejects_wrong_values_and_bookings_that_did_not_happen(self):
         self.assertEqual(self.tip("0").status_code, 400)
@@ -123,3 +126,96 @@ class TipTests(PackageScenarioMixin, TestCase):
         self.assertEqual(stranger.get(self.url).status_code, 404)
         self.assertEqual(self.undo(tip, client=stranger).status_code, 404)
         self.assertEqual(self.summary(client=stranger)["totals"]["count"], 0)
+
+    def deliver(self, amount, client=None, **extra):
+        return (client or self.client).post(DELIVERIES, {
+            "worker": str(self.worker.id), "amount": amount, **extra,
+        }, format="json")
+
+    def undo_delivery(self, delivery_id, client=None):
+        return (client or self.client).post(f"{DELIVERIES}{delivery_id}/undo/", {}, format="json")
+
+    def test_delivery_leaves_cash_out_and_can_be_undone(self):
+        self.tip("2000", "card")
+        self.tip("1500", "transfer")
+        self.tip("1000", "cash")
+        response = self.deliver("3500")
+        self.assertEqual(response.status_code, 201, response.data)
+        data = self.summary()
+        self.assertEqual(data["totals"], {
+            "count": 3, "total": "4500.00", "cash": "1000.00",
+            "delivered": "3500.00", "to_deliver": "0.00",
+        })
+        self.assertEqual([(row["worker_name"], row["amount"]) for row in data["deliveries"]],
+                         [("Ana Paz", "3500.00")])
+        self.assertEqual([row["delivered"] for row in self.client.get(self.url).data],
+                         [True, True, False])
+        self.assertEqual(self.deliver("3500").status_code, 409)
+
+        self.tip("500", "card")
+        self.assertEqual(self.summary()["totals"]["to_deliver"], "500.00")
+
+        self.assertEqual(self.undo_delivery(response.data["id"]).status_code, 204)
+        self.assertEqual(self.undo_delivery(response.data["id"]).status_code, 404)
+        data = self.summary()
+        self.assertEqual((data["totals"]["to_deliver"], data["deliveries"]), ("4000.00", []))
+        self.assertEqual(
+            AuditEvent.objects.filter(action__in=["tip.delivered", "tip.delivery_undone"]).count(),
+            2,
+        )
+
+    def test_delivery_is_refused_when_the_amount_changed(self):
+        self.tip("2000")
+        self.tip("1000")
+        self.assertEqual(self.deliver("2000").status_code, 409)
+        self.assertFalse(TipDelivery.objects.exists())
+
+    def test_a_delivered_tip_cannot_be_removed(self):
+        tip = self.tip().data[0]["id"]
+        delivery = self.deliver("2000").data["id"]
+        self.assertEqual(self.undo(tip).status_code, 409)
+        self.undo_delivery(delivery)
+        self.assertEqual(self.undo(tip).status_code, 200)
+
+    def test_delivery_only_covers_the_period(self):
+        self.tip("2000")
+        self.tip("1000")
+        old = Tip.objects.get(amount=1000)
+        Tip.objects.filter(pk=old.pk).update(received_at=timezone.now() - timedelta(days=40))
+        today = timezone.localdate().isoformat()
+        period = {"date_from": today, "date_to": today}
+        self.assertEqual(self.deliver("2000", **period).status_code, 201)
+        self.assertEqual(self.summary()["totals"]["to_deliver"], "1000.00")
+        self.assertEqual(self.deliver("1000", **period).status_code, 409)
+        self.assertEqual(self.deliver("1000").status_code, 201)
+
+    def test_delivery_permissions(self):
+        self.tip()
+        reception, _ = self.member("recepcion@example.com", Membership.Role.RECEPTION)
+        accounting, _ = self.member("contador@example.com", Membership.Role.ACCOUNTING)
+        for client in (reception, accounting):
+            self.assertEqual(self.deliver("2000", client=client).status_code, 403)
+        manager, membership = self.member("jefa@example.com", Membership.Role.MANAGER)
+        delivery = self.deliver("2000", client=manager)
+        self.assertEqual(delivery.status_code, 201)
+        self.assertEqual(self.undo_delivery(delivery.data["id"], client=accounting).status_code, 403)
+
+        for permission in ("commissions.manage", "commissions.read"):
+            PermissionGrant.objects.create(
+                membership=membership, permission=permission, effect="deny", branch=self.branch,
+            )
+        self.assertEqual(self.undo_delivery(delivery.data["id"], client=manager).status_code, 404)
+        self.assertEqual(self.summary(client=manager)["deliveries"], [])
+        self.undo_delivery(delivery.data["id"])
+        self.assertEqual(self.deliver("2000", client=manager).status_code, 409)
+
+    def test_other_company_cannot_deliver_or_undo(self):
+        self.tip()
+        delivery = self.deliver("2000").data["id"]
+        other = make_company("agenda-b", "Agenda B")
+        user = make_user("owner-b@example.com")
+        make_membership(user, other, Membership.Role.OWNER)
+        stranger = tenant_client(user, make_context(user, other))
+        self.assertEqual(self.deliver("2000", client=stranger).status_code, 400)
+        self.assertEqual(self.undo_delivery(delivery, client=stranger).status_code, 404)
+        self.assertTrue(TipDelivery.objects.exists())

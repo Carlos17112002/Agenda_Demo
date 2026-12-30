@@ -392,6 +392,31 @@ class PaymentRecord(TenantScopedModel):
         return f"{self.get_method_display()} {self.amount} · {self.sale.number}"
 
 
+class TipDelivery(TenantScopedModel):
+    """Tips received by the business that were handed over to a worker."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    worker = models.ForeignKey(
+        "workforce.WorkerProfile", on_delete=models.PROTECT, related_name="tip_deliveries",
+    )
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    delivered_at = models.DateTimeField(default=timezone.now)
+    created_by = models.ForeignKey(
+        "identity.User", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="tip_deliveries_created",
+    )
+
+    class Meta:
+        ordering = ["-delivered_at"]
+        indexes = [models.Index(fields=["company", "delivered_at"])]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="tip_delivery_amount_positive"),
+        ]
+
+    def __str__(self):
+        return f"{self.amount} · {self.worker}"
+
+
 class Tip(TenantScopedModel):
     """Money a customer leaves for the worker; it is neither a sale nor drawer cash."""
 
@@ -411,6 +436,10 @@ class Tip(TenantScopedModel):
     received_at = models.DateTimeField(default=timezone.now)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
     canceled_at = models.DateTimeField(null=True, blank=True)
+    # Cash is handed over on the spot, so it never belongs to a delivery.
+    delivery = models.ForeignKey(
+        TipDelivery, null=True, blank=True, on_delete=models.PROTECT, related_name="tips",
+    )
     created_by = models.ForeignKey(
         "identity.User", null=True, blank=True,
         on_delete=models.SET_NULL, related_name="tips_created",
