@@ -8,7 +8,7 @@ from django.db.models.functions import Round, TruncDate
 from rest_framework.exceptions import ValidationError
 
 from apps.bookings.models import Booking
-from apps.sales.models import CashSession, Expense, PaymentRecord, Sale, SaleLine
+from apps.sales.models import CashSession, Expense, PaymentRecord, Sale, SaleLine, Tip
 from apps.tenancy.permissions import exclude_branches
 from apps.workforce.models import WorkerProfile
 
@@ -439,4 +439,37 @@ def cash_summary(*, company, date_from=None, date_to=None, branch=None, denied_b
         "sessions": rows,
         "expenses_by_category": by_category,
         "expenses_by_method": by_method,
+    }
+
+
+def tips_summary(*, company, date_from=None, date_to=None, branch=None, denied_branches=()):
+    """Tips of each worker: cash is handed over on the spot, the rest is owed by the business."""
+    start, end = _bounds(date_from, date_to, _timezone_for(branch))
+    tips = Tip.objects.filter(company=company, status=Tip.Status.ACTIVE)
+    tips = exclude_branches(tips, denied_branches, ("branch_id",))
+    if branch is not None:
+        tips = tips.filter(branch=branch)
+    if start is not None:
+        tips = tips.filter(received_at__gte=start)
+    if end is not None:
+        tips = tips.filter(received_at__lt=end)
+    is_cash = Q(method=PaymentRecord.Method.CASH)
+    sums = {
+        "count": Count("id"), "total": Sum("amount"),
+        "cash": Sum("amount", filter=is_cash), "to_deliver": Sum("amount", filter=~is_cash),
+    }
+
+    def _row(row):
+        return {"count": row["count"],
+                **{key: _money(row[key]) for key in ("total", "cash", "to_deliver")}}
+
+    by_worker = (tips.order_by().values("worker_id", "worker__first_name", "worker__last_name")
+                 .annotate(**sums).order_by("-total", "worker__first_name"))
+    return {
+        "totals": _row(tips.order_by().aggregate(**sums)),
+        "by_worker": [{
+            "worker": str(row["worker_id"]),
+            "worker_name": f"{row['worker__first_name']} {row['worker__last_name']}".strip(),
+            **_row(row),
+        } for row in by_worker],
     }

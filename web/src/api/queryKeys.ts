@@ -20,6 +20,9 @@ export const queryKeys = {
   bookings: (companyId: UUID, params: BookingListParams) => list('bookings', companyId, params),
   bookingPayments: (companyId: UUID, bookingId: UUID) =>
     ['booking-payments', companyId, bookingId] as const,
+  bookingTips: (companyId: UUID, bookingId: UUID) =>
+    ['booking-tips', companyId, bookingId] as const,
+  tipsSummary: (companyId: UUID, params: object) => list('tips-summary', companyId, params),
   availability: (companyId: UUID, params: AvailabilityParams) =>
     list('availability', companyId, params),
   customers: (companyId: UUID, params: CustomerListParams) => list('customers', companyId, params),

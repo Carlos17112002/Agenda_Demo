@@ -24,6 +24,7 @@ from .models import (
     PaymentRecord,
     Sale,
     SaleLine,
+    Tip,
 )
 
 
@@ -226,6 +227,22 @@ class BookingPaymentInputSerializer(RejectCompanyMixin, serializers.Serializer):
     method = serializers.ChoiceField(choices=PaymentRecord.Method.choices)
     amount = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=Decimal("0.01"))
     reference = serializers.CharField(required=False, allow_blank=True, max_length=120)
+
+
+class TipSerializer(serializers.ModelSerializer):
+    worker_name = serializers.CharField(source="worker.__str__", read_only=True)
+    method_display = serializers.CharField(source="get_method_display", read_only=True)
+
+    class Meta:
+        model = Tip
+        fields = ["id", "worker", "worker_name", "method", "method_display", "amount",
+                  "received_at"]
+        read_only_fields = fields
+
+
+class TipInputSerializer(RejectCompanyMixin, serializers.Serializer):
+    method = serializers.ChoiceField(choices=PaymentRecord.Method.choices)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
 
 
 class ReasonSerializer(serializers.Serializer):

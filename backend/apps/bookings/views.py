@@ -16,13 +16,16 @@ from apps.sales.booking_payments import (
     record_booking_payment,
     undo_booking_payment,
 )
-from apps.sales.models import CustomerPackage
+from apps.sales.models import CustomerPackage, Tip
 from apps.sales.serializers import (
     BookingPaymentInputSerializer,
     PackageOptionSerializer,
     PaymentSerializer,
     ReasonSerializer,
+    TipInputSerializer,
+    TipSerializer,
 )
+from apps.sales.tips import cancel_tip, record_tip
 from apps.tenancy.api import TenantModelViewSet
 from apps.tenancy.models import Branch
 
@@ -56,6 +59,13 @@ def _parse_day(value):
         return None
 
 
+def _uuid_or_404(value, message):
+    try:
+        return UUID(value)
+    except ValueError as error:
+        raise NotFound(message) from error
+
+
 def _day_bounds(day, tz):
     return (datetime.combine(day, time.min, tzinfo=tz),
             datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz))
@@ -80,6 +90,7 @@ class BookingViewSet(TenantModelViewSet):
         # Money follows the sales permissions, not the ones of the agenda.
         "payments": "sales.read", "record_payment": "sales.write", "undo_payment": "sales.write",
         "keep_deposit": "sales.write",
+        "tips": "sales.read", "add_tip": "sales.write", "undo_tip": "sales.write",
     }
     search_fields = ["customer__first_name", "customer__last_name", "customer__email",
                      "service_name", "public_code"]
@@ -281,12 +292,9 @@ class BookingViewSet(TenantModelViewSet):
         booking = self.get_object()
         serializer = ReasonSerializer(data=request.data or {})
         serializer.is_valid(raise_exception=True)
-        try:
-            payment_id = UUID(payment_id)
-        except ValueError as error:
-            raise NotFound("El pago no existe o ya se quitó.") from error
         undo_booking_payment(
-            booking=booking, payment_id=payment_id, actor=request.user,
+            booking=booking, actor=request.user,
+            payment_id=_uuid_or_404(payment_id, "El pago no existe o ya se quitó."),
             reason=serializer.validated_data.get("reason", ""),
         )
         return self._payments_response(booking)
@@ -296,6 +304,29 @@ class BookingViewSet(TenantModelViewSet):
         booking = self.get_object()
         keep_booking_deposit(booking=booking, actor=request.user)
         return self._payments_response(booking)
+
+    def _tips_response(self, booking, code=status.HTTP_200_OK):
+        tips = booking.tips.filter(status=Tip.Status.ACTIVE).select_related("worker")
+        return Response(TipSerializer(tips, many=True).data, status=code)
+
+    @action(detail=True, methods=["get"])
+    def tips(self, request, pk=None):
+        return self._tips_response(self.get_object())
+
+    @tips.mapping.post
+    def add_tip(self, request, pk=None):
+        booking = self.get_object()
+        serializer = TipInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        record_tip(booking=booking, actor=request.user, **serializer.validated_data)
+        return self._tips_response(booking, status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path=r"tips/(?P<tip_id>[0-9a-f-]{36})/undo")
+    def undo_tip(self, request, pk=None, tip_id=None):
+        booking = self.get_object()
+        cancel_tip(booking=booking, actor=request.user,
+                   tip_id=_uuid_or_404(tip_id, "La propina no existe o ya se quitó."))
+        return self._tips_response(booking)
 
     def _transition(self, request, action_name):
         booking = self.get_object()

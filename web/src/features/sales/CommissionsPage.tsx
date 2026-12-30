@@ -15,6 +15,7 @@ import { Field, Input, Select } from '../../components/ui/Field';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { formatMoney } from '../../lib/format';
+import { TipsSummary } from './TipsSummary';
 
 export function CommissionsPage() {
   const { company, can, bootstrap } = useAuth();
@@ -111,6 +112,8 @@ export function CommissionsPage() {
           <p className="mt-2 text-2xl font-bold text-ink">{bootstrap?.membership.role_display ?? 'Empresa'}</p>
         </div>
       </div>
+
+      {can('commissions.read') ? <TipsSummary key={companyId} /> : null}
 
       {canWrite ? (
         <form

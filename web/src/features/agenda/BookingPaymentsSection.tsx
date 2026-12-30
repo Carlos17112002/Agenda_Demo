@@ -11,13 +11,7 @@ import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { Field, Input, Select } from '../../components/ui/Field';
 import { formatDateTime } from '../../lib/dates';
 import { formatMoney, parseAmount } from '../../lib/format';
-
-const METHODS: { value: PaymentMethod; label: string }[] = [
-  { value: 'transfer', label: 'Transferencia' },
-  { value: 'cash', label: 'Efectivo' },
-  { value: 'card', label: 'Tarjeta' },
-  { value: 'other', label: 'Otro' },
-];
+import { PAYMENT_METHODS } from './paymentMethods';
 
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -288,7 +282,7 @@ function PaymentForm({
             value={method}
             onChange={(event) => setMethod(event.target.value as PaymentMethod)}
           >
-            {METHODS.map((item) => (
+            {PAYMENT_METHODS.map((item) => (
               <option key={item.value} value={item.value}>{item.label}</option>
             ))}
           </Select>

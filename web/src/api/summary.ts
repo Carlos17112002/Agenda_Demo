@@ -129,6 +129,20 @@ export type CashSummary = {
   expenses_by_method: ExpenseMethodTotal[];
 };
 
+export type TipTotals = {
+  count: number;
+  total: string;
+  /** Handed to the worker on the spot. */
+  cash: string;
+  /** Received by the business, still owed to the worker. */
+  to_deliver: string;
+};
+
+export type TipsSummary = {
+  totals: TipTotals;
+  by_worker: (TipTotals & { worker: UUID; worker_name: string })[];
+};
+
 export type SummaryParams = {
   date_from: ISODate;
   date_to: ISODate;
@@ -145,6 +159,8 @@ export function createSummaryApi(client: ApiClient) {
       client.get<SalesSummary>('/api/v1/reports/sales-summary/', { ...params }),
     cash: (params: SummaryParams) =>
       client.get<CashSummary>('/api/v1/reports/cash-summary/', { ...params }),
+    tips: (params: { date_from: ISODate; date_to: ISODate }) =>
+      client.get<TipsSummary>('/api/v1/reports/tips-summary/', { ...params }),
     export: (params: ExportParams) =>
       client.download('/api/v1/reports/export/', { ...params }),
   };
