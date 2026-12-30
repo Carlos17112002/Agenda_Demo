@@ -22,10 +22,10 @@ const deposit = {
 };
 
 const unpaid = {
-  sale_number: null, total: '15000.00', paid: '0.00', balance: '15000.00', payments: [],
+  sale_number: null, kept: false, total: '15000.00', paid: '0.00', balance: '15000.00', payments: [],
 };
 const withDeposit = {
-  sale_number: 'VTA-1', total: '15000.00', paid: '5000.00', balance: '10000.00',
+  sale_number: 'VTA-1', kept: false, total: '15000.00', paid: '5000.00', balance: '10000.00',
   payments: [deposit],
 };
 
@@ -143,6 +143,30 @@ describe('BookingPaymentsSection', () => {
     expect(await screen.findByText(/se canceló con dinero recibido/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Registrar/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Quitar pago de/ })).toBeInTheDocument();
+  });
+
+  test('conserva el abono de quien no asistió, solo después de confirmar', async () => {
+    respond(withDeposit);
+    let kept = 0;
+    server.use(http.post(`${URL}keep/`, () => {
+      kept += 1;
+      return HttpResponse.json({ ...withDeposit, kept: true, total: '5000.00', balance: '0.00' });
+    }));
+    renderSection({ status: 'no_show' });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Conservar abono' }));
+    expect(kept).toBe(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Sí, conservar' }));
+    expect(await screen.findByText(/Abono conservado: \$\s?5\.000/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Conservar|Registrar/ })).not.toBeInTheDocument();
+    expect(kept).toBe(1);
+  });
+
+  test('no ofrece conservar el abono de una reserva vigente', async () => {
+    respond(withDeposit);
+    renderSection();
+    expect(await screen.findByText(/Falta/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Conservar abono' })).not.toBeInTheDocument();
   });
 
   test('sin permiso para vender solo se consulta', async () => {

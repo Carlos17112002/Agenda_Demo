@@ -44,6 +44,9 @@ def booking_payment_summary(booking):
     )
     return {
         "sale_number": sale.number if sale is not None else None,
+        # A kept deposit lowers the line itself, which a discount never does.
+        "kept": (sale is not None and sale.status == Sale.Status.COMPLETED
+                 and sale.subtotal < booking.price),
         "total": total, "paid": paid, "balance": total - paid, "payments": payments,
     }
 
@@ -113,6 +116,34 @@ def record_booking_payment(*, booking, method, amount, reference="", actor=None)
     return current
 
 
+def keep_booking_deposit(*, booking, actor=None):
+    """Turn the deposit of a customer who canceled or did not come into income."""
+    with transaction.atomic():
+        current = _lock_booking(booking)
+        if current.status not in (Booking.Status.CANCELED, Booking.Status.NO_SHOW):
+            raise InvalidSaleState(
+                "Solo se conserva el abono de una reserva cancelada o con inasistencia."
+            )
+        sale = active_booking_sale(current)
+        if sale is not None:
+            sale = Sale.objects.select_for_update().get(pk=sale.pk)
+        if sale is None or sale.status != Sale.Status.DRAFT or sale.paid_total <= 0:
+            raise InvalidSaleState("Esta reserva no tiene un abono por conservar.")
+        paid = sale.paid_total
+        # The sale is worth what was received; a discount would distort the reports.
+        sale.lines.update(
+            unit_price=paid, description=f"Abono no devuelto: {current.service_name}"[:180],
+        )
+        sale.discount = Decimal("0")
+        sale.save(update_fields=["discount", "updated_at"])
+        complete_sale(sale=sale, payments=[], actor=actor)
+        record_event(
+            company=current.company, actor=actor, action="booking.deposit_kept",
+            instance=current, metadata={"sale_id": str(sale.id), "amount": str(paid)},
+        )
+    return current
+
+
 def undo_booking_payment(*, booking, payment_id, reason="", actor=None):
     """Take one payment back; without any other payment the sale is canceled too."""
     with transaction.atomic():
@@ -136,6 +167,7 @@ def undo_booking_payment(*, booking, payment_id, reason="", actor=None):
                 sale.status = Sale.Status.DRAFT
                 sale.completed_at = None
                 sale.save(update_fields=["status", "completed_at", "updated_at"])
+                sale.lines.update(unit_price=current.price, description=current.service_name)
         record_event(
             company=current.company, actor=actor, action="booking.payment_undone",
             instance=current, metadata={"sale_id": str(sale.id), "payment_id": str(payment.id),

@@ -127,8 +127,8 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 - Cada reserva tiene una sola venta activa (`Sale.booking`, migración `sales 0007`). Es un borrador («Con abono» en Ventas) mientras falte dinero y se completa con el último pago. Los informes de ventas la cuentan recién entonces; la caja suma cada pago en efectivo el día en que se recibe.
 - Se cobra el precio acordado al reservar. No se puede pagar de más, ni mezclar pagos con un plan de sesiones.
 - «Quitar» devuelve un pago; si era el último, anula la venta. No se puede quitar efectivo de una caja ya cerrada.
-- Al cancelar una reserva el abono se conserva hasta que el equipo lo quite.
-- Pendiente: pago en línea, contar como ingreso un abono que el negocio se queda, devolver efectivo de una caja cerrada y mostrar los pagos en la app móvil.
+- Al cancelar una reserva, o si el cliente no asiste, el abono sigue anotado hasta que el equipo lo quite (porque lo devolvió) o elija «Conservar abono» (`payments/keep/`): la venta se cierra por lo recibido y cuenta como ingreso.
+- Pendiente: pago en línea, devolver efectivo de una caja cerrada y mostrar los pagos en la app móvil.
 
 ### Caja en la web
 

@@ -137,6 +137,48 @@ class BookingPaymentTests(PackageScenarioMixin, TestCase):
         self.assertEqual(self.pay("1000").status_code, 409)
         self.assertMoney(self.undo(payment), "0.00", "15000.00")
 
+    def keep(self, client=None):
+        return (client or self.client).post(f"{self.url}keep/", {}, format="json")
+
+    def test_kept_deposit_counts_as_income(self):
+        from apps.reports.services import sales_summary
+        self.assertEqual(self.keep().status_code, 409)
+        self.pay("5000")
+        self.assertEqual(self.keep().status_code, 409)
+        self.act(self.booking, "no-show")
+        response = self.keep()
+        self.assertMoney(response, "5000.00", "0.00")
+        self.assertTrue(response.data["kept"])
+        totals = sales_summary(company=self.company)["totals"]
+        self.assertEqual((totals["sales"], Decimal(totals["total"]), Decimal(totals["paid"]),
+                          Decimal(totals["discounts"])),
+                         (1, Decimal("5000"), Decimal("5000"), Decimal("0")))
+        self.assertEqual(self.keep().status_code, 409)
+
+    def test_kept_deposit_can_still_be_returned(self):
+        payment = self.pay("5000").data["payments"][0]["id"]
+        self.act(self.booking, "cancel")
+        self.assertTrue(self.keep().data["kept"])
+        response = self.undo(payment)
+        self.assertMoney(response, "0.00", "15000.00")
+        self.assertFalse(response.data["kept"])
+        self.assertEqual(self.keep().status_code, 409)
+
+    def test_returning_part_of_a_kept_deposit_restores_the_price(self):
+        self.pay("5000")
+        second = self.pay("2000").data["payments"][1]["id"]
+        self.act(self.booking, "no-show")
+        self.assertMoney(self.keep(), "7000.00", "0.00")
+        response = self.undo(second)
+        self.assertMoney(response, "5000.00", "10000.00")
+        self.assertFalse(response.data["kept"])
+
+    def test_keeping_a_deposit_requires_sales_write(self):
+        self.pay("5000")
+        self.act(self.booking, "no-show")
+        accounting, _ = self.member("contador@example.com", Membership.Role.ACCOUNTING)
+        self.assertEqual(self.keep(client=accounting).status_code, 403)
+
     def test_completed_booking_can_pay_the_rest(self):
         self.pay("5000")
         Booking.objects.filter(pk=self.booking).update(status=Booking.Status.COMPLETED)

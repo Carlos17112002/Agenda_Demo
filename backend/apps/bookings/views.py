@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from apps.identity.models import Membership
 from apps.sales.booking_payments import (
     booking_payment_summary,
+    keep_booking_deposit,
     record_booking_payment,
     undo_booking_payment,
 )
@@ -78,6 +79,7 @@ class BookingViewSet(TenantModelViewSet):
         "package_options": "bookings.read", "package": "bookings.write",
         # Money follows the sales permissions, not the ones of the agenda.
         "payments": "sales.read", "record_payment": "sales.write", "undo_payment": "sales.write",
+        "keep_deposit": "sales.write",
     }
     search_fields = ["customer__first_name", "customer__last_name", "customer__email",
                      "service_name", "public_code"]
@@ -256,7 +258,7 @@ class BookingViewSet(TenantModelViewSet):
     def _payments_response(self, booking, code=status.HTTP_200_OK):
         summary = booking_payment_summary(booking)
         return Response({
-            "sale_number": summary["sale_number"],
+            "sale_number": summary["sale_number"], "kept": summary["kept"],
             **{key: f"{summary[key]:.2f}" for key in ("total", "paid", "balance")},
             "payments": PaymentSerializer(summary["payments"], many=True).data,
         }, status=code)
@@ -287,6 +289,12 @@ class BookingViewSet(TenantModelViewSet):
             booking=booking, payment_id=payment_id, actor=request.user,
             reason=serializer.validated_data.get("reason", ""),
         )
+        return self._payments_response(booking)
+
+    @action(detail=True, methods=["post"], url_path="payments/keep")
+    def keep_deposit(self, request, pk=None):
+        booking = self.get_object()
+        keep_booking_deposit(booking=booking, actor=request.user)
         return self._payments_response(booking)
 
     def _transition(self, request, action_name):
