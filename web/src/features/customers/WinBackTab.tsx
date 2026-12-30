@@ -12,7 +12,7 @@ import { Pagination } from '../../components/ui/Pagination';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { WhatsAppLink } from '../../components/ui/WhatsAppLink';
 import { bookingPageLink } from '../../lib/confirmLink';
-import { fillWinBackMessage, whatsappLink } from '../../lib/whatsapp';
+import { fillCustomerName, whatsappLink } from '../../lib/whatsapp';
 
 const PERIODS = [
   { days: 30, label: '30 días' },
@@ -118,7 +118,7 @@ export function WinBackTab() {
             {customers.map((customer) => {
               const href = whatsappLink(
                 customer.phone,
-                fillWinBackMessage(message, customer.first_name),
+                fillCustomerName(message, customer.first_name),
               );
               return (
                 <li

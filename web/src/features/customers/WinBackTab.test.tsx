@@ -102,6 +102,8 @@ describe('WinBackTab', () => {
   test('sin acceso a reservas no muestra la pestaña', async () => {
     renderPage({ can: (permission) => permission !== 'bookings.read' });
     expect(await screen.findByLabelText('Buscar')).toBeInTheDocument();
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Directorio', 'Cumpleaños',
+    ]);
   });
 });

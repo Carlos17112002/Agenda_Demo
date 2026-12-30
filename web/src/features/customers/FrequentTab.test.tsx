@@ -17,6 +17,9 @@ beforeEach(() => {
     http.get('http://api.test/api/v1/customers/', () =>
       HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
     ),
+    http.get('http://api.test/api/v1/customers/birthdays/', () =>
+      HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
+    ),
     http.get('http://api.test/api/v1/customers/win-back/', () =>
       HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
     ),
@@ -64,7 +67,7 @@ describe('FrequentTab', () => {
     renderPage();
     screen.getByRole('tab', { name: 'Directorio' }).focus();
     await userEvent.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Frecuentes' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Cumpleaños' })).toHaveFocus();
     await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
     expect(screen.getByRole('tab', { name: 'Por recuperar' })).toHaveAttribute('aria-selected', 'true');
   });

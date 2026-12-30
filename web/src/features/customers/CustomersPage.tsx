@@ -16,6 +16,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { Pagination } from '../../components/ui/Pagination';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
+import { BirthdaysTab } from './BirthdaysTab';
 import { CustomerFormDialog } from './CustomerFormDialog';
 import { CustomerHistoryDialog } from './CustomerHistoryDialog';
 import { CustomerPackagesDialog } from './CustomerPackagesDialog';
@@ -23,21 +24,27 @@ import { CustomerMedicalRecordDialog } from './CustomerMedicalRecordDialog';
 import { FrequentTab } from './FrequentTab';
 import { WinBackTab } from './WinBackTab';
 
-const TABS = [
+type Tab = 'directory' | 'birthdays' | 'frequent' | 'win-back';
+
+const BASE_TABS: { value: Tab; label: string }[] = [
   { value: 'directory', label: 'Directorio' },
+  { value: 'birthdays', label: 'Cumpleaños' },
+];
+// Built from bookings, so they need permission to read them.
+const VISIT_TABS: { value: Tab; label: string }[] = [
   { value: 'frequent', label: 'Frecuentes' },
   { value: 'win-back', label: 'Por recuperar' },
-] as const;
+];
 
 export function CustomersPage() {
   const { company, can, hasFeature } = useAuth();
   const queryClient = useQueryClient();
   const canWrite = can('customers.write');
 
-  // The other tabs are built from bookings.
   const canSeeVisits = can('bookings.read') && hasFeature('bookings');
+  const tabs = canSeeVisits ? [...BASE_TABS, ...VISIT_TABS] : BASE_TABS;
 
-  const [tab, setTab] = useState<(typeof TABS)[number]['value']>('directory');
+  const [tab, setTab] = useState<Tab>('directory');
   const [search, setSearch] = useState('');
   const [tagFilter, setTagFilter] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -98,37 +105,35 @@ export function CustomersPage() {
         actions={canWrite ? <Button onClick={openCreate}>Nuevo cliente</Button> : null}
       />
 
-      {canSeeVisits ? (
-        <div role="tablist" aria-label="Clientes" className="mb-4 flex flex-wrap gap-2 border-b border-line">
-          {TABS.map((item, index) => (
-            <button
-              key={item.value}
-              type="button"
-              role="tab"
-              id={`customers-tab-${item.value}`}
-              aria-selected={tab === item.value}
-              aria-controls={`customers-panel-${item.value}`}
-              tabIndex={tab === item.value ? 0 : -1}
-              onClick={() => setTab(item.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-                event.preventDefault();
-                const step = event.key === 'ArrowRight' ? 1 : -1;
-                const next = TABS[(index + step + TABS.length) % TABS.length];
-                setTab(next.value);
-                window.document.getElementById(`customers-tab-${next.value}`)?.focus();
-              }}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${
-                tab === item.value
-                  ? 'border-brand text-ink'
-                  : 'border-transparent text-muted hover:text-ink'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <div role="tablist" aria-label="Clientes" className="mb-4 flex flex-wrap gap-2 border-b border-line">
+        {tabs.map((item, index) => (
+          <button
+            key={item.value}
+            type="button"
+            role="tab"
+            id={`customers-tab-${item.value}`}
+            aria-selected={tab === item.value}
+            aria-controls={`customers-panel-${item.value}`}
+            tabIndex={tab === item.value ? 0 : -1}
+            onClick={() => setTab(item.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+              event.preventDefault();
+              const step = event.key === 'ArrowRight' ? 1 : -1;
+              const next = tabs[(index + step + tabs.length) % tabs.length];
+              setTab(next.value);
+              window.document.getElementById(`customers-tab-${next.value}`)?.focus();
+            }}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${
+              tab === item.value
+                ? 'border-brand text-ink'
+                : 'border-transparent text-muted hover:text-ink'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
 
       {canSeeVisits && tab === 'win-back' ? (
         <div role="tabpanel" id="customers-panel-win-back" aria-labelledby="customers-tab-win-back">
@@ -138,11 +143,15 @@ export function CustomersPage() {
         <div role="tabpanel" id="customers-panel-frequent" aria-labelledby="customers-tab-frequent">
           <FrequentTab key={company?.id} />
         </div>
+      ) : tab === 'birthdays' ? (
+        <div role="tabpanel" id="customers-panel-birthdays" aria-labelledby="customers-tab-birthdays">
+          <BirthdaysTab key={company?.id} />
+        </div>
       ) : (
         <div
-          role={canSeeVisits ? 'tabpanel' : undefined}
+          role="tabpanel"
           id="customers-panel-directory"
-          aria-labelledby={canSeeVisits ? 'customers-tab-directory' : undefined}
+          aria-labelledby="customers-tab-directory"
         >
           <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_12rem_16rem]">
             <Field label="Buscar" htmlFor="customer-search">
