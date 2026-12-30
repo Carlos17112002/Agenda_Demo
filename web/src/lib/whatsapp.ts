@@ -53,6 +53,6 @@ export function bookingMessage({
   return lines.join('\n');
 }
 
-export function fillWinBackMessage(template: string, firstName: string): string {
+export function fillCustomerName(template: string, firstName: string): string {
   return template.replace(/\{nombre\}/gi, () => firstName);
 }

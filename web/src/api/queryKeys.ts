@@ -1,6 +1,6 @@
 import type { AvailabilityParams, BookingListParams, PackageOptionParams } from './agenda';
 import type { CashHistoryParams } from './cash';
-import type { CustomerListParams, FrequentParams, WinBackParams } from './customers';
+import type { BirthdayParams, CustomerListParams, FrequentParams, WinBackParams } from './customers';
 import type {
   AssetListParams, BatchListParams, DocumentListParams, ProductListParams,
   SerialListParams, StockListParams,
@@ -25,6 +25,9 @@ export const queryKeys = {
   customers: (companyId: UUID, params: CustomerListParams) => list('customers', companyId, params),
   frequentCustomers: (companyId: UUID, params: FrequentParams) =>
     list('frequent-customers', companyId, params),
+  // Under "customers" so that editing a customer refreshes the list.
+  birthdays: (companyId: UUID, params: BirthdayParams) =>
+    ['customers', companyId, 'birthdays', params] as const,
   winBack: (companyId: UUID, params: WinBackParams) => list('win-back', companyId, params),
   customer: (companyId: UUID, customerId: UUID) =>
     ['customers', companyId, 'detail', customerId] as const,

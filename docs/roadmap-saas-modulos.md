@@ -71,6 +71,12 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 - Clientes → Frecuentes lista a los clientes activos con 3 o más visitas en los últimos 30, 90, 180 o 365 días, de más a menos visitas (`/api/v1/customers/frequent/?days=`). Cuenta igual que el resumen: sin canceladas ni ausencias, y las pasadas sin cerrar sí.
 - Requiere `customers.read` y `bookings.read`, y no cuenta citas de sucursales denegadas.
 
+### CRM — cumpleaños
+
+- Clientes → Cumpleaños lista a los clientes activos que cumplen años hoy o en los próximos 7 o 30 días (`/api/v1/customers/birthdays/?days=`, de 0 a 60), con un saludo editable que se abre en WhatsApp. Quienes nacieron un 29 de febrero aparecen el 28 cuando el año no es bisiesto.
+- La API entrega solo el día, sin el año de nacimiento. Deja fuera a quienes llevan la etiqueta «No contactar». Al abrir el saludo guarda la fecha (`customers 0005`) para no repetirlo.
+- Requiere `customers.read`; anotar el saludo, `customers.write`. AGENDA no envía nada por su cuenta.
+
 ### CRM — clientes por recuperar y WhatsApp
 
 - Clientes → Por recuperar lista a los clientes activos cuya última cita fue hace más de 30, 60, 90 o 180 días. Deja fuera a quienes tienen una cita más reciente o futura, compraron en ese período o llevan la etiqueta «No contactar». Las citas canceladas y las ausencias no cuentan como visita; las pasadas sin cerrar sí.

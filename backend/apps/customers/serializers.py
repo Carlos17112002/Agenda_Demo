@@ -1,7 +1,11 @@
+from datetime import timedelta
+
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.tenancy.serializers import TenantOwnedSerializer
 
+from .birthdays import next_birthday
 from .models import Customer, CustomerMedicalRecord
 
 
@@ -37,7 +41,6 @@ class CustomerSerializer(TenantOwnedSerializer):
         return worker
 
     def validate_birth_date(self, birth_date):
-        from django.utils import timezone
         if birth_date and birth_date > timezone.localdate():
             raise serializers.ValidationError("La fecha de nacimiento no puede estar en el futuro.")
         return birth_date
@@ -66,6 +69,28 @@ class WinBackCustomerSerializer(serializers.ModelSerializer):
         fields = ["id", "first_name", "display_name", "phone", "last_booking_at",
                   "last_service_name", "win_back_contacted_at"]
         read_only_fields = fields
+
+
+class BirthdayCustomerSerializer(serializers.ModelSerializer):
+    """Day of the next birthday, without the year of birth or the age."""
+
+    display_name = serializers.CharField(source="__str__", read_only=True)
+    birthday = serializers.SerializerMethodField()
+    greeted_at = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Customer
+        fields = ["id", "first_name", "display_name", "phone", "birthday", "greeted_at"]
+        read_only_fields = fields
+
+    def get_birthday(self, obj):
+        return next_birthday(obj.birth_date, self.context["today"]).isoformat()
+
+    def get_greeted_at(self, obj):
+        # Greetings of previous years do not matter any more.
+        greeted = obj.birthday_greeted_at
+        recent = self.context["today"] - timedelta(days=180)
+        return greeted if greeted and timezone.localdate(greeted) >= recent else None
 
 
 class FrequentCustomerSerializer(serializers.ModelSerializer):

@@ -92,6 +92,17 @@ export type WinBackCustomer = {
   win_back_contacted_at: ISODateTime | null;
 };
 
+/** Customer with a birthday soon; the year of birth is never sent. */
+export type BirthdayCustomer = {
+  id: UUID;
+  first_name: string;
+  display_name: string;
+  phone: string;
+  /** Day of the next birthday, YYYY-MM-DD. */
+  birthday: string;
+  greeted_at: ISODateTime | null;
+};
+
 /** Customer with several visits in the period. */
 export type FrequentCustomer = {
   id: UUID;
@@ -101,6 +112,8 @@ export type FrequentCustomer = {
   last_booking_at: ISODateTime;
   last_service_name: string;
 };
+
+export type BirthdayParams = { days: number; page?: number };
 
 export type FrequentParams = { days: number; page?: number };
 
@@ -123,6 +136,12 @@ export function createCustomersApi(client: ApiClient) {
 
     frequent: (params: FrequentParams) =>
       client.get<Paginated<FrequentCustomer>>('/api/v1/customers/frequent/', { ...params }),
+
+    birthdays: (params: BirthdayParams) =>
+      client.get<Paginated<BirthdayCustomer>>('/api/v1/customers/birthdays/', { ...params }),
+
+    markBirthdayGreeting: (id: UUID) =>
+      client.post<{ greeted_at: ISODateTime }>(`/api/v1/customers/${id}/birthday-greeting/`, {}),
 
     winBack: (params: WinBackParams) =>
       client.get<Paginated<WinBackCustomer>>('/api/v1/customers/win-back/', { ...params }),

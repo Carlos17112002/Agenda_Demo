@@ -16,15 +16,18 @@ from apps.tenancy.api import TenantModelViewSet
 from apps.tenancy.models import Branch
 from apps.tenancy.permissions import denied_branch_ids, has_tenant_permission
 
+from .birthdays import with_birthday_within
 from .models import Customer, CustomerMedicalRecord
 from .serializers import (
-    CustomerMedicalRecordSerializer, CustomerSerializer, FrequentCustomerSerializer,
+    BirthdayCustomerSerializer, CustomerMedicalRecordSerializer, CustomerSerializer, FrequentCustomerSerializer,
     WinBackCustomerSerializer,
 )
 
 WIN_BACK_DEFAULT_DAYS = 60
 FREQUENT_DEFAULT_DAYS = 90
 FREQUENT_MIN_VISITS = 3
+BIRTHDAY_DEFAULT_DAYS = 7
+BIRTHDAY_MAX_DAYS = 60
 MIN_PERIOD_DAYS = 7
 MAX_PERIOD_DAYS = 730
 # Customers with this tag are never suggested for a message.
@@ -40,6 +43,7 @@ class CustomerViewSet(TenantModelViewSet):
         "create": "customers.write", "update": "customers.write",
         "partial_update": "customers.write", "destroy": "customers.write",
         "frequent": "customers.read",
+        "birthdays": "customers.read", "birthday_greeting": "customers.write",
         "win_back": "customers.read", "win_back_contact": "customers.write",
     }
     search_fields = ["first_name", "last_name", "email", "phone", "document_id"]
@@ -82,15 +86,13 @@ class CustomerViewSet(TenantModelViewSet):
         )
 
     @staticmethod
-    def _period_days(raw):
+    def _period_days(raw, minimum=MIN_PERIOD_DAYS, maximum=MAX_PERIOD_DAYS):
         try:
             days = int(raw)
         except (TypeError, ValueError):
-            days = 0
-        if not MIN_PERIOD_DAYS <= days <= MAX_PERIOD_DAYS:
-            raise ValidationError({
-                "days": f"Indica entre {MIN_PERIOD_DAYS} y {MAX_PERIOD_DAYS} días.",
-            })
+            days = -1
+        if not minimum <= days <= maximum:
+            raise ValidationError({"days": f"Indica entre {minimum} y {maximum} días."})
         return days
 
     def _booking_reader(self, request, tenant):
@@ -134,6 +136,36 @@ class CustomerViewSet(TenantModelViewSet):
         )
         page = self.paginate_queryset(customers)
         return self.get_paginated_response(FrequentCustomerSerializer(page, many=True).data)
+
+    @action(detail=False, methods=["get"])
+    def birthdays(self, request):
+        """Customers whose birthday is today or in the next ``days`` days."""
+        days = self._period_days(
+            request.query_params.get("days", BIRTHDAY_DEFAULT_DAYS), 0, BIRTHDAY_MAX_DAYS,
+        )
+        today = timezone.localdate()
+        customers = with_birthday_within(
+            Customer.objects.filter(company=self.get_tenant(), active=True)
+            .annotate(tags_text=Cast("tags", TextField()))
+            .exclude(tags_text__icontains=f'"{DO_NOT_CONTACT_TAG}"'),
+            today=today, days=days,
+        )
+        page = self.paginate_queryset(customers)
+        return self.get_paginated_response(
+            BirthdayCustomerSerializer(page, many=True, context={"today": today}).data,
+        )
+
+    @action(detail=True, methods=["post"], url_path="birthday-greeting")
+    def birthday_greeting(self, request, pk=None):
+        customer = self.get_object()
+        with transaction.atomic():
+            customer.birthday_greeted_at = timezone.now()
+            customer.save(update_fields=["birthday_greeted_at", "updated_at"])
+            record_event(
+                company=customer.company, actor=request.user,
+                action="customer.birthday_greeted", instance=customer,
+            )
+        return Response({"greeted_at": customer.birthday_greeted_at})
 
     @action(detail=False, methods=["get"], url_path="win-back")
     def win_back(self, request):

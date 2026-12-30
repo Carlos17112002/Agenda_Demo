@@ -23,6 +23,8 @@ class Customer(TenantScopedModel):
     active = models.BooleanField(default=True)
     # Last time the team opened a "come back" message; avoids writing twice.
     win_back_contacted_at = models.DateTimeField(null=True, blank=True)
+    # Last time the team opened a birthday greeting.
+    birthday_greeted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["last_name", "first_name"]

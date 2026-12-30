@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { bookingMessage, fillWinBackMessage, whatsappLink, whatsappNumber } from './whatsapp';
+import { bookingMessage, fillCustomerName, whatsappLink, whatsappNumber } from './whatsapp';
 
 describe('whatsappNumber', () => {
   test.each([
@@ -48,7 +48,7 @@ test('el recordatorio usa la hora de la sucursal', () => {
 });
 
 test('reemplaza el nombre todas las veces', () => {
-  expect(fillWinBackMessage('Hola {nombre}. ¿Vuelves, {NOMBRE}?', 'Ana')).toBe(
+  expect(fillCustomerName('Hola {nombre}. ¿Vuelves, {NOMBRE}?', 'Ana')).toBe(
     'Hola Ana. ¿Vuelves, Ana?',
   );
 });
