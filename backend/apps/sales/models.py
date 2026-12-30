@@ -392,6 +392,44 @@ class PaymentRecord(TenantScopedModel):
         return f"{self.get_method_display()} {self.amount} · {self.sale.number}"
 
 
+class Tip(TenantScopedModel):
+    """Money a customer leaves for the worker; it is neither a sale nor drawer cash."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Activa"
+        CANCELED = "canceled", "Anulada"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    booking = models.ForeignKey("bookings.Booking", on_delete=models.PROTECT, related_name="tips")
+    # Copied from the booking, so a later change does not move the tip to someone else.
+    worker = models.ForeignKey(
+        "workforce.WorkerProfile", on_delete=models.PROTECT, related_name="tips",
+    )
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name="tips")
+    method = models.CharField(max_length=12, choices=PaymentRecord.Method.choices)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    received_at = models.DateTimeField(default=timezone.now)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    canceled_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        "identity.User", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="tips_created",
+    )
+
+    class Meta:
+        ordering = ["received_at"]
+        indexes = [
+            models.Index(fields=["company", "status", "received_at"]),
+            models.Index(fields=["company", "booking"]),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="tip_amount_positive"),
+        ]
+
+    def __str__(self):
+        return f"{self.amount} · {self.worker}"
+
+
 class Expense(TenantScopedModel):
     class Method(models.TextChoices):
         CASH = "cash", "Efectivo"

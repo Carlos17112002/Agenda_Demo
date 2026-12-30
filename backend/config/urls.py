@@ -43,7 +43,9 @@ from apps.inventory.views import (
     PurchaseOrderViewSet, ServiceRecipeItemViewSet, StockBalanceViewSet, StockBatchViewSet, StockSerialViewSet,
     StocktakeViewSet, SupplierViewSet, TransferViewSet, WarehouseViewSet,
 )
-from apps.reports.views import CashSummaryView, ReportExportView, SalesSummaryView
+from apps.reports.views import (
+    CashSummaryView, ReportExportView, SalesSummaryView, TipsSummaryView,
+)
 from apps.mobile.views import (
     MobileBootstrapView, MobileDeviceDetailView, MobileDeviceView,
     MobileNotificationReadAllView, MobileNotificationReadView,
@@ -192,6 +194,7 @@ urlpatterns = [
     path("api/v1/inventory/", include(inventory_router.urls)),
     path("api/v1/reports/sales-summary/", SalesSummaryView.as_view(), name="sales-summary"),
     path("api/v1/reports/cash-summary/", CashSummaryView.as_view(), name="cash-summary"),
+    path("api/v1/reports/tips-summary/", TipsSummaryView.as_view(), name="tips-summary"),
     path("api/v1/reports/export/", ReportExportView.as_view(), name="reports-export"),
     path("api/v1/saas/summary/", SaasSummaryView.as_view(), name="saas-summary"),
     path("api/v1/saas/legal/", SaasLegalView.as_view(), name="saas-legal"),

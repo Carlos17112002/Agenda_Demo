@@ -117,6 +117,16 @@ export type BookingPaymentInput = {
   reference?: string;
 };
 
+export type BookingTip = {
+  id: UUID;
+  worker: UUID;
+  worker_name: string;
+  method: PaymentMethod;
+  method_display: string;
+  amount: string;
+  received_at: ISODateTime;
+};
+
 export type PackageOptionParams = {
   customer: UUID;
   service: UUID;
@@ -205,6 +215,14 @@ export function createAgendaApi(client: ApiClient) {
 
     keepBookingDeposit: (id: UUID) =>
       client.post<BookingPayments>(`/api/v1/bookings/${id}/payments/keep/`, {}),
+
+    bookingTips: (id: UUID) => client.get<BookingTip[]>(`/api/v1/bookings/${id}/tips/`),
+
+    recordBookingTip: (id: UUID, input: { method: PaymentMethod; amount: string }) =>
+      client.post<BookingTip[]>(`/api/v1/bookings/${id}/tips/`, input),
+
+    undoBookingTip: (id: UUID, tipId: UUID) =>
+      client.post<BookingTip[]>(`/api/v1/bookings/${id}/tips/${tipId}/undo/`, {}),
 
     updateNotes: (id: UUID, notes: string) =>
       client.patch<Booking>(`/api/v1/bookings/${id}/`, { notes }),

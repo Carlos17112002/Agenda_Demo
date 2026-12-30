@@ -13,7 +13,7 @@ from apps.tenancy.permissions import HasTenantContext, HasTenantPermission, deni
 from apps.workforce.models import WorkerProfile
 
 from .exports import build_excel, build_pdf, export_filename
-from .services import cash_summary, parse_report_date, sales_summary
+from .services import cash_summary, parse_report_date, sales_summary, tips_summary
 
 
 class ReportView(APIView):
@@ -125,6 +125,20 @@ class CashSummaryView(ReportView):
         branch = self.get_branch(tenant)
         date_from, date_to = self.get_range()
         return Response(cash_summary(
+            company=tenant, date_from=date_from, date_to=date_to, branch=branch,
+            denied_branches=self.get_denied_branch_ids(tenant),
+        ), status=status.HTTP_200_OK)
+
+
+class TipsSummaryView(ReportView):
+    # Shown next to the commissions, to whoever pays the workers.
+    required_tenant_permission = "commissions.read"
+
+    def get(self, request):
+        tenant = self.get_tenant()
+        branch = self.get_branch(tenant)
+        date_from, date_to = self.get_range()
+        return Response(tips_summary(
             company=tenant, date_from=date_from, date_to=date_to, branch=branch,
             denied_branches=self.get_denied_branch_ids(tenant),
         ), status=status.HTTP_200_OK)

@@ -136,6 +136,13 @@ La prioridad 7 queda explícitamente fuera de las entregas de código previas al
 - Al cancelar una reserva, o si el cliente no asiste, el abono sigue anotado hasta que el equipo lo quite (porque lo devolvió) o elija «Conservar abono» (`payments/keep/`): la venta se cierra por lo recibido y cuenta como ingreso.
 - Pendiente: pago en línea, devolver efectivo de una caja cerrada y mostrar los pagos en la app móvil.
 
+### Propinas
+
+- El detalle de una reserva permite anotar propinas para quien la atiende (`/api/v1/bookings/{id}/tips/`, migración `sales 0008`), también si la cubre un plan. Ver exige `sales.read`; anotar y quitar, `sales.write`. No se aceptan en reservas canceladas o con inasistencia.
+- No son ventas ni entran en la caja, los informes o las comisiones: el efectivo se entrega al trabajador en el momento y lo demás queda «Por entregar».
+- Comisiones muestra el total por trabajador en un período (`/api/v1/reports/tips-summary/`, con `commissions.read`).
+- Pendiente: marcar propinas como entregadas, que cada trabajador vea las suyas y anotarlas en la app móvil.
+
 ### Caja en la web
 
 - La sección Caja abre y cierra la caja de cada sucursal con `/api/v1/cash-sessions/`: muestra monto inicial, ventas y gastos en efectivo, el esperado y la diferencia con lo contado, más el historial de cajas cerradas. Ver exige `cash.read`; abrir y cerrar, `cash.manage`.
